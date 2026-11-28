@@ -1,4 +1,5 @@
-import { Plus_Jakarta_Sans, Jost, Cormorant_Garamond } from "next/font/google";
+import localFont from "next/font/local";
+import "./fonts.css";
 import "./globals.css";
 import { CartProvider } from "@/context/CartContext";
 import { ToastProvider } from "@/context/ToastContext";
@@ -10,26 +11,37 @@ import { getQuantityDiscountSettings } from "@/actions/admin/quantityDiscount";
 import { getBundleSettings } from "@/actions/bundle";
 import Script from "next/script";
 
-const display = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700"],
+// Fonts are committed in ./fonts so builds don't depend on Google Fonts, which
+// intermittently returns URLs that make next/font/google crash.
+// adjustFontFallback is off so the *Ext fallback (fonts.css) is tried before
+// any system font.
+const display = localFont({
+  src: "./fonts/plus-jakarta-sans-latin.woff2",
+  weight: "300 700",
   variable: "--font-display",
   display: "swap",
+  adjustFontFallback: false,
+  fallback: ["DisplayExt"],
 });
 
-const body = Jost({
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600"],
+const body = localFont({
+  src: "./fonts/jost-latin.woff2",
+  weight: "300 600",
   variable: "--font-body",
   display: "swap",
+  adjustFontFallback: false,
+  fallback: ["BodyExt"],
 });
 
-const serif = Cormorant_Garamond({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  style: ["normal", "italic"],
+const serif = localFont({
+  src: [
+    { path: "./fonts/cormorant-garamond-latin.woff2", weight: "400 700", style: "normal" },
+    { path: "./fonts/cormorant-garamond-latin-italic.woff2", weight: "400 700", style: "italic" },
+  ],
   variable: "--font-serif",
   display: "swap",
+  adjustFontFallback: false,
+  fallback: ["SerifExt"],
 });
 
 const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://sakpack.in";
