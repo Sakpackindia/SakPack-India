@@ -4,6 +4,7 @@ import { CartProvider } from "@/context/CartContext";
 import { ToastProvider } from "@/context/ToastContext";
 import FloatingWhatsApp from "@/components/FloatingWhatsApp";
 import CartDrawer from "@/components/CartDrawer";
+import MetaPixel from "@/components/MetaPixel";
 import { BRAND } from "@/lib/constants";
 import { getQuantityDiscountSettings } from "@/actions/admin/quantityDiscount";
 import { getBundleSettings } from "@/actions/bundle";
@@ -182,6 +183,7 @@ export default async function RootLayout({ children }) {
         </Script>
       </head>
       <body suppressHydrationWarning>
+        <MetaPixel />
         <ToastProvider>
           <CartProvider>
             {children}
