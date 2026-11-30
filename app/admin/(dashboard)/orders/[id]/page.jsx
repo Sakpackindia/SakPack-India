@@ -5,6 +5,7 @@ import { ArrowLeft, Package, MapPin, CreditCard } from "lucide-react";
 import { getOrderById } from "@/actions/admin/orders";
 import OrderStatusManager from "./_components/OrderStatusManager";
 import ShipmentManager from "./_components/ShipmentManager";
+import DeleteOrderButton from "../_components/DeleteOrderButton";
 import HangerGlyph from "@/components/HangerGlyph";
 import { splitVariantName } from "@/lib/variantDisplay";
 
@@ -36,6 +37,7 @@ export default async function AdminOrderDetailPage({ params }) {
           </h1>
           <p className="mt-1.5 text-base sm:text-lg text-ink/70 font-semibold">Placed {new Date(order.created_at).toLocaleString("en-IN")}</p>
         </div>
+        <DeleteOrderButton order={order} redirectToList className="px-4 py-2.5 text-sm" />
       </div>
 
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]">

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ShoppingCart, Clock, Truck, XCircle, Eye } from "lucide-react";
 import { getAllOrdersAdmin } from "@/actions/admin/orders";
+import DeleteOrderButton from "./_components/DeleteOrderButton";
 
 export const metadata = { title: "Orders" };
 
@@ -95,12 +96,15 @@ export default async function AdminOrdersPage() {
                     </span>
                   </td>
                   <td className="py-4 pr-2 text-right">
-                    <Link
-                      href={`/admin/orders/${o.id}`}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-gold-400/30 bg-gold-400/10 px-3 py-1.5 text-xs font-semibold text-gold-700 transition-all duration-300 hover:border-gold-300/50 hover:bg-gold-400/20"
-                    >
-                      <Eye className="h-3.5 w-3.5" /> View Details
-                    </Link>
+                    <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+                      <Link
+                        href={`/admin/orders/${o.id}`}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-gold-400/30 bg-gold-400/10 px-3 py-1.5 text-xs font-semibold text-gold-700 transition-all duration-300 hover:border-gold-300/50 hover:bg-gold-400/20"
+                      >
+                        <Eye className="h-3.5 w-3.5" /> View Details
+                      </Link>
+                      <DeleteOrderButton order={o} />
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -141,6 +145,7 @@ export default async function AdminOrdersPage() {
                     <Eye className="h-3.5 w-3.5" /> View Details
                   </span>
                 </Link>
+                <DeleteOrderButton order={o} className="mt-2 w-full py-2.5" />
               </li>
             ))}
           </ul>

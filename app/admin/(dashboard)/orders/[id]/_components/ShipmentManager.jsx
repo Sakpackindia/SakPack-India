@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Truck, RefreshCw, PackageCheck, ExternalLink, X, RadioTower } from "lucide-react";
 
 const POLL_INTERVAL_MS = 15000;
+const SHIPROCKET_NEW_ORDERS_URL = "https://app.shiprocket.in/seller/orders/new";
 
 const inputClass =
   "w-full rounded-xl border border-gold-400/20 bg-ivory-deep/60 px-4 py-3 text-base sm:text-lg font-bold text-ink transition-colors duration-300 focus:border-gold-400/40 focus:outline-none focus:ring-2 focus:ring-gold-400/20 hover:border-gold-400/30";
@@ -191,6 +192,18 @@ export default function ShipmentManager({ order }) {
         <div className="text-base text-ink/70">
           <span className="text-ink/40">Courier:</span> {activeCourierName || activeCourier.label}
         </div>
+        {order.shiprocket_order_id && (
+          <div className="text-base">
+            <span className="text-ink/40">Shiprocket Order ID:</span>{" "}
+            <span className="break-all font-mono font-bold text-ink select-all">{order.shiprocket_order_id}</span>
+          </div>
+        )}
+        {order.shiprocket_shipment_id && (
+          <div className="text-base">
+            <span className="text-ink/40">Shipment ID:</span>{" "}
+            <span className="break-all font-mono text-ink select-all">{order.shiprocket_shipment_id}</span>
+          </div>
+        )}
         <div className="text-base">
           <span className="text-ink/40">Waybill:</span>{" "}
           <span className="font-mono text-ink select-all">{activeTrackingNumber || "Awaiting AWB assignment"}</span>
@@ -202,6 +215,24 @@ export default function ShipmentManager({ order }) {
         )}
 
         {error && <p className="text-base text-red-400">{error}</p>}
+
+        {/* Booking only creates the order on Shiprocket; the AWB is assigned
+            once a courier is picked in their dashboard. */}
+        {!activeTrackingNumber && !isFinal && (
+          <div className="space-y-2.5 rounded-xl border border-gold-400/20 bg-ivory-deep/60 p-3">
+            <p className="text-sm text-ink/70">
+              Next step: open Shiprocket, click <strong>Ship Now</strong> and pick a courier. Then press Refresh here.
+            </p>
+            <a
+              href={SHIPROCKET_NEW_ORDERS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-gold w-full px-4 py-2.5 text-sm font-semibold uppercase tracking-wide"
+            >
+              <ExternalLink className="h-3.5 w-3.5" /> Open Shiprocket
+            </a>
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-2 pt-1">
           {activeTrackingNumber && (

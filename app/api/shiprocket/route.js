@@ -141,7 +141,7 @@ async function loadOrderForShipping(orderId) {
       `id, order_number, user_id, subtotal, payment_method, tracking_number, shiprocket_order_id, shiprocket_shipment_id,
        profiles ( email ),
        addresses ( full_name, phone, address_line_1, address_line_2, city, state, postal_code ),
-       order_items ( product_name, quantity, line_total, product_variants ( weight_grams ) )`
+       order_items ( id, variant_id, product_name, variant_name, quantity, line_total, product_variants ( weight_grams ) )`
     )
     .eq("id", orderId)
     .maybeSingle();
