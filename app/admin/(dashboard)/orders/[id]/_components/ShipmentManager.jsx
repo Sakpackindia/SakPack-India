@@ -16,6 +16,12 @@ const COURIERS = {
   shiprocket: { label: "Shiprocket", endpoint: "/api/shiprocket", trackFallback: (n) => `https://shiprocket.co/tracking/${n}` },
 };
 
+function formatScanTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+}
+
 async function postJson(endpoint, body) {
   const res = await fetch(endpoint, {
     method: "POST",
@@ -220,14 +226,17 @@ export default function ShipmentManager({ order }) {
 
   if (isBooked) {
     const status = liveStatus || activeShipmentStatus;
-    const details = [
-      { label: "Courier", value: activeCourierName || activeCourier.label },
-      { label: "Shiprocket Order ID", value: order.shiprocket_order_id },
+    // Stored as "Shiprocket (Delhivery)"; the courier's own name is what matters.
+    const courierLabel = (activeCourierName || "").match(/^Shiprocket ((.+))$/)?.[1];
+    const references = [
+      { label: "Courier", value: courierLabel || (activeTrackingNumber ? activeCourierName : null) },
+      { label: "Order ID", value: order.shiprocket_order_id },
       { label: "Shipment ID", value: order.shiprocket_shipment_id },
-      { label: "Waybill (AWB)", value: activeTrackingNumber, empty: "Not assigned yet" },
-    ].filter((d) => d.value || d.empty);
+    ].filter((r) => r.value);
 
     const primaryClass = "btn-gold w-full rounded-xl px-4 py-3 text-sm font-semibold uppercase tracking-wide";
+    const secondaryClass =
+      "inline-flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors disabled:opacity-50";
 
     return (
       <div className="mt-5 space-y-3 border-t border-gold-400/20 pt-5">
@@ -235,28 +244,36 @@ export default function ShipmentManager({ order }) {
           <PackageCheck className="h-4 w-4 text-gold-600" />
           <h3 className="text-base font-semibold uppercase tracking-wide text-ink/60">Shipment</h3>
           {!isFinal && (
-            <span className="ml-auto inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-600">
+            <span className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-emerald-700">
               <RadioTower className="h-3.5 w-3.5 animate-pulse" /> Live
             </span>
           )}
         </div>
 
-        {status && (
-          <p className="rounded-xl border border-gold-400/30 bg-gold-400/10 px-4 py-2.5 text-center text-sm font-extrabold uppercase tracking-wide text-gold-700">
-            {status}
-          </p>
-        )}
+        <div className="overflow-hidden rounded-2xl border border-gold-400/25 bg-white">
+          <div className="bg-ink px-4 py-3 text-ivory">
+            <p className="text-xs font-bold uppercase tracking-wider text-ivory/60">Status</p>
+            <p className="mt-0.5 text-lg font-black capitalize leading-snug">{(status || "Booked").toLowerCase()}</p>
+          </div>
 
-        <dl className="divide-y divide-gold-400/15 rounded-xl border border-gold-400/20 bg-ivory-deep/60">
-          {details.map((d) => (
-            <div key={d.label} className="px-4 py-2.5">
-              <dt className="text-xs font-extrabold uppercase tracking-wider text-ink/50">{d.label}</dt>
-              <dd className={`mt-0.5 break-all text-base font-bold ${d.value ? "text-ink select-all" : "text-ink/40"}`}>
-                {d.value || d.empty}
-              </dd>
-            </div>
-          ))}
-        </dl>
+          <div className="border-b border-gold-400/20 bg-gold-400/10 px-4 py-3">
+            <p className="text-xs font-bold uppercase tracking-wider text-ink/60">Waybill (AWB)</p>
+            <p
+              className={`mt-0.5 break-all font-mono text-lg font-bold ${activeTrackingNumber ? "select-all text-ink" : "text-ink/40"}`}
+            >
+              {activeTrackingNumber || "Not assigned yet"}
+            </p>
+          </div>
+
+          <dl className="divide-y divide-gold-400/15">
+            {references.map((r) => (
+              <div key={r.label} className="flex items-start justify-between gap-3 px-4 py-2.5 text-sm">
+                <dt className="shrink-0 font-semibold text-ink/50">{r.label}</dt>
+                <dd className="min-w-0 select-all break-words text-right font-bold text-ink">{r.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
 
         {error && <p className="text-sm font-semibold text-red-500">{error}</p>}
 
@@ -268,38 +285,39 @@ export default function ShipmentManager({ order }) {
           </p>
         )}
 
-        <div className="space-y-2">
-          {activeTrackingNumber ? (
-            <a
-              href={activeTrackingUrl || activeCourier.trackFallback(activeTrackingNumber)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={primaryClass}
-            >
-              <ExternalLink className="h-3.5 w-3.5" /> Track Shipment
+        {activeTrackingNumber ? (
+          <a
+            href={activeTrackingUrl || activeCourier.trackFallback(activeTrackingNumber)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={primaryClass}
+          >
+            <ExternalLink className="h-3.5 w-3.5" /> Track Shipment
+          </a>
+        ) : (
+          !isFinal && (
+            <a href={SHIPROCKET_NEW_ORDERS_URL} target="_blank" rel="noopener noreferrer" className={primaryClass}>
+              <ExternalLink className="h-3.5 w-3.5" /> Open Shiprocket
             </a>
-          ) : (
-            !isFinal && (
-              <a href={SHIPROCKET_NEW_ORDERS_URL} target="_blank" rel="noopener noreferrer" className={primaryClass}>
-                <ExternalLink className="h-3.5 w-3.5" /> Open Shiprocket
-              </a>
-            )
-          )}
+          )
+        )}
+
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => handleTrackNow()}
-            disabled={busy === "track"}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-gold-400/30 bg-gold-400/5 px-4 py-3 text-sm font-semibold uppercase tracking-wide text-gold-700 transition-colors hover:border-gold-300/50 hover:bg-gold-400/10 disabled:opacity-50"
+            disabled={busy !== null}
+            className={`${secondaryClass} flex-1 whitespace-nowrap border-gold-400/30 bg-gold-400/5 text-gold-700 hover:border-gold-300/50 hover:bg-gold-400/10`}
           >
             <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${busy === "track" ? "animate-spin" : ""}`} />
-            {busy === "track" ? "Syncing…" : "Refresh Status"}
+            {busy === "track" ? "Syncing…" : "Refresh"}
           </button>
           {activeOrderStatus !== "delivered" && (
             <button
               type="button"
               onClick={handleCancelBooking}
               disabled={busy !== null}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-red-400/30 bg-red-500/5 px-4 py-3 text-sm font-semibold uppercase tracking-wide text-red-700 transition-colors hover:border-red-400/60 hover:bg-red-500/10 disabled:opacity-50"
+              className={`${secondaryClass} flex-1 whitespace-nowrap border-red-400/30 bg-red-500/5 text-red-700 hover:border-red-400/60 hover:bg-red-500/10`}
             >
               <X className="h-3.5 w-3.5 shrink-0" />
               {busy === "cancel" ? "Cancelling…" : "Cancel Booking"}
@@ -308,22 +326,26 @@ export default function ShipmentManager({ order }) {
         </div>
 
         {scans.length > 0 && (
-          <ol className="space-y-3 rounded-xl border border-gold-400/20 bg-ivory-deep/60 p-4">
-            {scans.map((scan, i) => {
-              const sd = scan.ScanDetail || {};
-              return (
-                <li key={i} className="border-l-2 border-gold-400/40 pl-3 text-sm">
-                  <p className="font-semibold text-ink/80">
-                    {sd.Scan}
-                    {sd.ScannedLocation && <span className="text-ink/50"> — {sd.ScannedLocation}</span>}
-                  </p>
-                  {sd.StatusDateTime && (
-                    <p className="mt-0.5 text-ink/40">{new Date(sd.StatusDateTime).toLocaleString("en-IN")}</p>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
+          <div className="rounded-2xl border border-gold-400/25 bg-white p-4">
+            <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-ink/60">Tracking History</h4>
+            <ol className="ml-1.5 border-l-2 border-gold-400/30">
+              {scans.map((scan, i) => {
+                const sd = scan.ScanDetail || {};
+                // Couriers often repeat the location inside the activity text.
+                const showLocation = sd.ScannedLocation && !String(sd.Scan || "").includes(sd.ScannedLocation);
+                return (
+                  <li key={i} className="relative pb-4 pl-4 text-sm last:pb-0">
+                    <span
+                      className={`absolute -left-[7px] top-1 h-3 w-3 rounded-full border-2 border-white ${i === 0 ? "bg-gold-600" : "bg-gold-400/50"}`}
+                    />
+                    <p className="break-words font-semibold leading-snug text-ink/85">{sd.Scan}</p>
+                    {showLocation && <p className="break-words text-ink/55">{sd.ScannedLocation}</p>}
+                    {sd.StatusDateTime && <p className="mt-0.5 text-xs text-ink/45">{formatScanTime(sd.StatusDateTime)}</p>}
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
         )}
       </div>
     );

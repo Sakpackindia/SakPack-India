@@ -2,8 +2,9 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Mail, Phone } from "lucide-react";
-import { resolveInquiry } from "@/actions/admin/inquiries";
+import { Mail, Phone, Trash2 } from "lucide-react";
+import { resolveInquiry, deleteInquiry } from "@/actions/admin/inquiries";
+import { useToast } from "@/context/ToastContext";
 
 const TABS = [
   { key: "all", label: "All" },
@@ -15,10 +16,23 @@ export default function InquiriesList({ inquiries }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [tab, setTab] = useState("all");
+  const { showToast } = useToast();
 
   const toggle = (id, current) => {
     startTransition(async () => {
-      await resolveInquiry(id, !current);
+      const result = await resolveInquiry(id, !current);
+      if (!result.success) showToast(result.error, "error");
+      router.refresh();
+    });
+  };
+
+  const handleDelete = (inquiry) => {
+    if (!window.confirm(`Delete the inquiry from ${inquiry.name} permanently? This cannot be undone.`)) return;
+
+    startTransition(async () => {
+      const result = await deleteInquiry(inquiry.id);
+      if (!result.success) showToast(result.error, "error");
+      else showToast("Inquiry deleted.");
       router.refresh();
     });
   };
@@ -89,17 +103,27 @@ export default function InquiriesList({ inquiries }) {
                     {new Date(inq.created_at).toLocaleString("en-IN")}
                   </p>
                 </div>
-                <button
-                  onClick={() => toggle(inq.id, inq.is_resolved)}
-                  disabled={pending}
-                  className={`shrink-0 rounded-full border px-4 py-2 text-sm font-semibold transition-colors duration-300 ${
-                    inq.is_resolved
-                      ? "border-gold-400/30 text-ink/70 font-semibold hover:text-gold-700 hover:border-gold-400/50"
-                      : "border-green-500/30 bg-green-500/15 text-green-700 font-semibold hover:bg-green-500/25"
-                  }`}
-                >
-                  Mark {inq.is_resolved ? "Unresolved" : "Resolved"}
-                </button>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => toggle(inq.id, inq.is_resolved)}
+                    disabled={pending}
+                    className={`rounded-full border px-4 py-2 text-sm font-semibold transition-colors duration-300 disabled:opacity-50 ${
+                      inq.is_resolved
+                        ? "border-gold-400/30 text-ink/70 font-semibold hover:text-gold-700 hover:border-gold-400/50"
+                        : "border-green-500/30 bg-green-500/15 text-green-700 font-semibold hover:bg-green-500/25"
+                    }`}
+                  >
+                    Mark {inq.is_resolved ? "Unresolved" : "Resolved"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(inq)}
+                    disabled={pending}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-red-400/30 bg-red-500/10 px-4 py-2 text-sm font-semibold text-red-700 transition-colors duration-300 hover:border-red-400/60 hover:bg-red-500/20 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Delete
+                  </button>
+                </div>
               </div>
             </li>
           ))}

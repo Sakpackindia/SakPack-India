@@ -2,9 +2,8 @@
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { revalidatePath, revalidateTag } from "next/cache";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { verifyAdminSessionToken, COOKIE_NAME as ADMIN_COOKIE_NAME } from "@/lib/adminSession";
+import { isAdmin } from "@/lib/adminAuth";
 
 // A PayU order only represents a real sale once the payment callback has
 // flipped it to "paid" — until then the customer may still be on PayU's
@@ -17,21 +16,13 @@ const VISIBLE_ORDERS_FILTER = "payment_method.neq.PAYU,payment_status.eq.paid";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UNAUTHORIZED = { success: false, error: "Not authorised. Please log in again." };
 
-// Server actions can be POSTed to from outside /admin, so the middleware check
-// is not enough: every function here uses the service-role client and has to
-// verify the admin session itself.
-async function isAdmin() {
-  const cookieStore = await cookies();
-  return Boolean(await verifyAdminSessionToken(cookieStore.get(ADMIN_COOKIE_NAME)?.value));
-}
-
 export async function getAllOrdersAdmin() {
   if (!(await isAdmin())) return [];
 
   const supabase = createAdminClient();
   const { data } = await supabase
     .from("orders")
-    .select("id, order_number, total_amount, order_status, payment_status, payment_method, tracking_number, shiprocket_order_id, courier_name, created_at, profiles ( full_name, email )")
+    .select("id, order_number, total_amount, order_status, payment_status, payment_method, tracking_number, shiprocket_order_id, courier_name, created_at, profiles ( full_name, email, phone ), addresses ( full_name, phone, city, state, postal_code )")
     .or(VISIBLE_ORDERS_FILTER)
     .order("created_at", { ascending: false });
 
