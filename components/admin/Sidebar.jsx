@@ -172,7 +172,7 @@ export default function AdminSidebar({ adminName = "Admin" }) {
             </div>
             <div className="min-w-0 flex-1">
               <p className="truncate text-base font-semibold text-ink">{adminName}</p>
-              <p className="truncate text-base uppercase tracking-widest text-gold-700/70 font-semibold">Administrator</p>
+              <p className="truncate text-xs uppercase tracking-wider text-gold-700/70 font-semibold">Administrator</p>
             </div>
             <form action={adminLogout}>
               <button

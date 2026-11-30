@@ -89,6 +89,81 @@ export async function updatePaymentStatus(orderId, paymentStatus) {
   return { success: true };
 }
 
+// Corrects an order's shipping address (e.g. a wrong pincode). It does not
+// change a booking already made with Shiprocket.
+export async function updateOrderAddress(orderId, input) {
+  if (!(await isAdmin())) return UNAUTHORIZED;
+  if (typeof orderId !== "string" || !UUID_PATTERN.test(orderId)) {
+    return { success: false, error: "Invalid order." };
+  }
+
+  const text = (key, max) => (typeof input?.[key] === "string" ? input[key].trim().slice(0, max) : "");
+  const address = {
+    full_name: text("full_name", 100),
+    phone: text("phone", 20).replace(/[\s-]/g, "").replace(/^\+?91(?=\d{10}$)/, ""),
+    address_line_1: text("address_line_1", 200),
+    address_line_2: text("address_line_2", 200) || null,
+    city: text("city", 100),
+    state: text("state", 100),
+    postal_code: text("postal_code", 10),
+  };
+
+  if (address.full_name.length < 3) return { success: false, error: "Enter the full name." };
+  if (!/^[6-9]\d{9}$/.test(address.phone)) return { success: false, error: "Enter a valid 10-digit phone number." };
+  if (!address.address_line_1 || !address.city || !address.state) {
+    return { success: false, error: "Address, city and state are required." };
+  }
+  if (!/^[1-9]\d{5}$/.test(address.postal_code)) return { success: false, error: "Enter a valid 6-digit pincode." };
+
+  const failed = { success: false, error: "Failed to update the address." };
+  try {
+    const supabase = createAdminClient();
+    const { data: order, error: orderError } = await supabase
+      .from("orders")
+      .select("id, user_id, address_id, order_status")
+      .eq("id", orderId)
+      .maybeSingle();
+    if (orderError) throw orderError;
+    if (!order) return { success: false, error: "Order not found." };
+    if (order.order_status === "delivered") {
+      return { success: false, error: "A delivered order's address can't be changed." };
+    }
+
+    // Edit the row in place only if no other order points at it; otherwise this
+    // order gets its own copy so the others keep their address.
+    let ownsAddress = false;
+    if (order.address_id) {
+      const { count, error } = await supabase
+        .from("orders")
+        .select("id", { count: "exact", head: true })
+        .eq("address_id", order.address_id)
+        .neq("id", orderId);
+      if (error) throw error;
+      ownsAddress = count === 0;
+    }
+
+    if (ownsAddress) {
+      const { error } = await supabase.from("addresses").update(address).eq("id", order.address_id);
+      if (error) throw error;
+    } else {
+      const { data: created, error } = await supabase
+        .from("addresses")
+        .insert({ ...address, user_id: order.user_id, country: "India", is_default: false })
+        .select("id")
+        .single();
+      if (error) throw error;
+      const { error: linkError } = await supabase.from("orders").update({ address_id: created.id }).eq("id", orderId);
+      if (linkError) throw linkError;
+    }
+  } catch (e) {
+    console.error("Update order address failed:", e);
+    return failed;
+  }
+
+  revalidatePath(`/admin/orders/${orderId}`);
+  return { success: true };
+}
+
 // Permanent. order_items rows go with it (ON DELETE CASCADE); stock, the PayU
 // payment and any Shiprocket booking are left as they are.
 export async function deleteOrder(orderId, redirectToList = false) {

@@ -25,10 +25,12 @@ export async function OPTIONS() {
   return new Response(null, { status: 200, headers: corsHeaders });
 }
 
+// A cancelled booking does not cancel the order: it can be booked again.
 function normalizeOrderStatus(rawStatus) {
-  const s = (rawStatus || "").toLowerCase();
-  if (s.includes("delivered")) return "delivered";
-  if (s.includes("cancel")) return "cancelled";
+  const s = (rawStatus || "").trim().toLowerCase();
+  // Exact match: "Undelivered" and "RTO Delivered" are not deliveries.
+  if (s === "delivered") return "delivered";
+  if (s.includes("cancel") || s.includes("rto") || s.includes("undelivered")) return null;
   if (
     s.includes("transit") ||
     s.includes("shipped") ||

@@ -1,6 +1,13 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createShipment, trackShipmentByAwb, getOrderDetails, checkServiceability } from "@/lib/shiprocket";
+import {
+  createShipment,
+  syncOrderFromShiprocket,
+  cancelShiprocketOrder,
+  checkServiceability,
+  SYNC_COLUMNS,
+  BOOKING_CANCELLED,
+} from "@/lib/shiprocket";
 import { DEFAULT_PACKAGE } from "@/lib/constants";
 import { cookies } from "next/headers";
 import { verifyAdminSessionToken, COOKIE_NAME as ADMIN_COOKIE_NAME } from "@/lib/adminSession";
@@ -138,7 +145,7 @@ async function loadOrderForShipping(orderId) {
   const { data: order } = await admin
     .from("orders")
     .select(
-      `id, order_number, user_id, subtotal, payment_method, tracking_number, shiprocket_order_id, shiprocket_shipment_id,
+      `id, order_number, user_id, total_amount, payment_method, tracking_number, shipment_status, shiprocket_order_id, shiprocket_shipment_id,
        profiles ( email ),
        addresses ( full_name, phone, address_line_1, address_line_2, city, state, postal_code ),
        order_items ( id, variant_id, product_name, variant_name, quantity, line_total, product_variants ( weight_grams ) )`
@@ -155,6 +162,8 @@ function estimateWeightGrams(order) {
   }, 0);
   return itemsWeight + DEFAULT_PACKAGE.packagingOverheadGrams;
 }
+
+const SYNC_TIME_BUDGET_MS = 8000;
 
 export async function POST(request) {
   const { action, payload } = (await request.json()) || {};
@@ -235,6 +244,11 @@ export async function POST(request) {
         lengthCm: lengthCm || DEFAULT_PACKAGE.lengthCm,
         widthCm: widthCm || DEFAULT_PACKAGE.breadthCm,
         heightCm: heightCm || DEFAULT_PACKAGE.heightCm,
+        // Shiprocket won't take a cancelled order's id again.
+        reference:
+          order.shipment_status === BOOKING_CANCELLED
+            ? `${order.order_number}-R${Date.now().toString(36).slice(-4).toUpperCase()}`
+            : undefined,
       });
 
       const admin = createAdminClient();
@@ -246,6 +260,7 @@ export async function POST(request) {
           tracking_number: result.awbCode,
           tracking_url: result.trackingUrl,
           courier_name: "Shiprocket",
+          shipment_status: null,
           order_status: "shipped",
           shipped_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
@@ -255,15 +270,62 @@ export async function POST(request) {
       return Response.json({ success: true, awbCode: result.awbCode, trackingUrl: result.trackingUrl });
     }
 
+    // Cancels the booking and clears it from the order so it can be shipped again.
+    if (action === "cancel_shipment") {
+      if (!isAdmin) return Response.json({ success: false, error: "Forbidden" }, { status: 403 });
+
+      const { orderId } = payload || {};
+      if (!orderId) return Response.json({ success: false, error: "orderId is required." }, { status: 400 });
+
+      const admin = createAdminClient();
+      const { data: order } = await admin
+        .from("orders")
+        .select("id, order_status, shiprocket_order_id")
+        .eq("id", orderId)
+        .maybeSingle();
+
+      if (!order) return Response.json({ success: false, error: "Order not found." }, { status: 404 });
+      if (!order.shiprocket_order_id) {
+        return Response.json({ success: false, error: "This order has no Shiprocket booking." }, { status: 400 });
+      }
+      if (order.order_status === "delivered") {
+        return Response.json({ success: false, error: "A delivered order can't be cancelled." }, { status: 400 });
+      }
+
+      await cancelShiprocketOrder(order.shiprocket_order_id);
+
+      const { error } = await admin
+        .from("orders")
+        .update({
+          shiprocket_order_id: null,
+          shiprocket_shipment_id: null,
+          tracking_number: null,
+          tracking_url: null,
+          courier_name: "Shiprocket",
+          shipment_status: BOOKING_CANCELLED,
+          order_status: "processing",
+          shipped_at: null,
+          cancelled_at: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", orderId);
+
+      if (error) {
+        console.error("Booking cancelled on Shiprocket but the order was not updated:", error);
+        return Response.json(
+          { success: false, error: "Cancelled on Shiprocket, but updating the order failed. Press the button again." },
+          { status: 500 }
+        );
+      }
+      return Response.json({ success: true });
+    }
+
     if (action === "track_shipment") {
       const admin = createAdminClient();
       const { orderId } = payload || {};
       if (!orderId) return Response.json({ success: false, error: "orderId is required." }, { status: 400 });
 
-      let query = admin
-        .from("orders")
-        .select("id, user_id, tracking_number, shiprocket_order_id, shiprocket_shipment_id")
-        .eq("id", orderId);
+      let query = admin.from("orders").select(SYNC_COLUMNS).eq("id", orderId);
       if (!isAdmin) query = query.eq("user_id", user.id);
       const { data: order } = await query.maybeSingle();
 
@@ -272,47 +334,57 @@ export async function POST(request) {
         return Response.json({ success: false, error: "This order hasn't shipped yet." }, { status: 404 });
       }
 
-      let awbCode = order.tracking_number;
-      let courierName = null;
+      const { awbCode, status, scans } = await syncOrderFromShiprocket(admin, order);
+      const shownStatus = status || (awbCode ? null : "Awaiting courier assignment");
 
-      // No AWB yet — check if Shiprocket has since assigned a courier.
-      if (!awbCode) {
-        const details = await getOrderDetails(order.shiprocket_order_id);
-        const shipment = details?.data?.shipments?.[0] || details?.data;
-        awbCode = shipment?.awb || shipment?.awb_code || null;
-        courierName = shipment?.courier_name || null;
+      return Response.json({
+        success: true,
+        tracking: { ShipmentData: [{ Shipment: { Status: { Status: shownStatus }, Scans: scans } }] },
+      });
+    }
 
-        if (awbCode) {
-          await admin
-            .from("orders")
-            .update({
-              tracking_number: awbCode,
-              tracking_url: `https://shiprocket.co/tracking/${awbCode}`,
-              courier_name: courierName ? `Shiprocket (${courierName})` : "Shiprocket",
-            })
-            .eq("id", orderId);
-        } else {
-          return Response.json({
-            success: true,
-            tracking: { ShipmentData: [{ Shipment: { Status: { Status: "Awaiting courier assignment" }, Scans: [] } }] },
-          });
+    // Catch-up for every booked order that isn't finished, run when the admin
+    // opens the orders list (and in case a webhook was missed).
+    if (action === "sync_all") {
+      if (!isAdmin) return Response.json({ success: false, error: "Forbidden" }, { status: 403 });
+
+      const admin = createAdminClient();
+      // Least recently synced first, so repeat runs work through any backlog.
+      const { data: orders, error } = await admin
+        .from("orders")
+        .select(SYNC_COLUMNS)
+        .not("shiprocket_order_id", "is", null)
+        .not("order_status", "in", "(delivered,cancelled)")
+        .order("updated_at", { ascending: true })
+        .limit(25);
+      if (error) {
+        console.error("Shiprocket sync: loading orders failed:", error);
+        return Response.json({ success: false, error: "Could not load orders." }, { status: 500 });
+      }
+
+      const startedAt = Date.now();
+      let synced = 0;
+      let changed = 0;
+      let failed = 0;
+
+      for (const order of orders) {
+        // Stop early rather than run into the serverless time limit.
+        if (Date.now() - startedAt > SYNC_TIME_BUDGET_MS) break;
+        try {
+          const result = await syncOrderFromShiprocket(admin, order);
+          synced += 1;
+          if (result.changed) changed += 1;
+        } catch (err) {
+          console.warn(`Shiprocket sync failed for order ${order.id}:`, err.message);
+          failed += 1;
+          // Send it to the back of the queue so it can't block the others.
+          await admin.from("orders").update({ updated_at: new Date().toISOString() }).eq("id", order.id);
         }
+        // Shiprocket rate-limits its API.
+        await new Promise((resolve) => setTimeout(resolve, 300));
       }
 
-      const data = await trackShipmentByAwb(awbCode);
-      const status = data?.ShipmentData?.[0]?.Shipment?.Status?.Status;
-
-      if (status) {
-        await admin
-          .from("orders")
-          .update({
-            shipment_status: status,
-            order_status: status.toLowerCase() === "delivered" ? "delivered" : undefined,
-          })
-          .eq("id", orderId);
-      }
-
-      return Response.json({ success: true, tracking: data });
+      return Response.json({ success: true, synced, changed, failed, remaining: orders.length - synced - failed });
     }
 
     return Response.json({ success: false, error: "Invalid action type." }, { status: 400 });

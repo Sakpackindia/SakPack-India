@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Truck, RefreshCw, PackageCheck, ExternalLink, X, RadioTower } from "lucide-react";
@@ -164,124 +164,166 @@ export default function ShipmentManager({ order }) {
     };
   }, [order.id, isBooked, isFinal, activeCourier.endpoint]);
 
-  const handleTrackNow = async () => {
+  // `silent` is for the automatic sync, where a slow Shiprocket shouldn't
+  // flash an error at the admin.
+  const handleTrackNow = async ({ silent = false } = {}) => {
     setBusy("track");
     setError(null);
-    const result = await postJson(activeCourier.endpoint, { action: "track_shipment", payload: { orderId: order.id } });
-    setBusy(null);
-    if (!result.success) return setError(result.error || "Tracking lookup failed.");
-    setTracking(result.tracking);
-    router.refresh();
+    try {
+      const result = await postJson(activeCourier.endpoint, { action: "track_shipment", payload: { orderId: order.id } });
+      if (!result.success) {
+        if (!silent) setError(result.error || "Tracking lookup failed.");
+        return;
+      }
+      setTracking(result.tracking);
+      // Drop the older polled snapshot so the refreshed order shows through.
+      setLive(null);
+      router.refresh();
+    } catch {
+      if (!silent) setError("Tracking lookup failed.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // Sync with Shiprocket once when a booked order is opened (or just booked).
+  const autoSynced = useRef(false);
+  useEffect(() => {
+    if (!order.shiprocket_order_id || isFinal || autoSynced.current) return;
+    autoSynced.current = true;
+    handleTrackNow({ silent: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order.shiprocket_order_id]);
+
+  const handleCancelBooking = async () => {
+    const message = [
+      `Cancel the Shiprocket booking for order ${order.order_number}?`,
+      "The order itself is kept. You can correct the address and ship it again.",
+    ].join("\n\n");
+    if (!window.confirm(message)) return;
+
+    setBusy("cancel");
+    setError(null);
+    try {
+      const result = await postJson(activeCourier.endpoint, { action: "cancel_shipment", payload: { orderId: order.id } });
+      if (!result.success) return setError(result.error || "Could not cancel the booking.");
+      router.refresh();
+    } catch {
+      setError("Could not cancel the booking.");
+    } finally {
+      setBusy(null);
+    }
   };
 
   const scans = tracking?.ShipmentData?.[0]?.Shipment?.Scans || [];
   const liveStatus = tracking?.ShipmentData?.[0]?.Shipment?.Status?.Status;
 
   if (isBooked) {
+    const status = liveStatus || activeShipmentStatus;
+    const details = [
+      { label: "Courier", value: activeCourierName || activeCourier.label },
+      { label: "Shiprocket Order ID", value: order.shiprocket_order_id },
+      { label: "Shipment ID", value: order.shiprocket_shipment_id },
+      { label: "Waybill (AWB)", value: activeTrackingNumber, empty: "Not assigned yet" },
+    ].filter((d) => d.value || d.empty);
+
+    const primaryClass = "btn-gold w-full rounded-xl px-4 py-3 text-sm font-semibold uppercase tracking-wide";
+
     return (
-      <div className="mt-5 border-t border-gold-400/20 pt-5 space-y-3">
+      <div className="mt-5 space-y-3 border-t border-gold-400/20 pt-5">
         <div className="flex items-center gap-2">
           <PackageCheck className="h-4 w-4 text-gold-600" />
-          <h3 className="text-base font-semibold uppercase tracking-wide text-ink/40">Shipment</h3>
+          <h3 className="text-base font-semibold uppercase tracking-wide text-ink/60">Shipment</h3>
           {!isFinal && (
             <span className="ml-auto inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-600">
               <RadioTower className="h-3.5 w-3.5 animate-pulse" /> Live
             </span>
           )}
         </div>
-        <div className="text-base text-ink/70">
-          <span className="text-ink/40">Courier:</span> {activeCourierName || activeCourier.label}
-        </div>
-        {order.shiprocket_order_id && (
-          <div className="text-base">
-            <span className="text-ink/40">Shiprocket Order ID:</span>{" "}
-            <span className="break-all font-mono font-bold text-ink select-all">{order.shiprocket_order_id}</span>
-          </div>
-        )}
-        {order.shiprocket_shipment_id && (
-          <div className="text-base">
-            <span className="text-ink/40">Shipment ID:</span>{" "}
-            <span className="break-all font-mono text-ink select-all">{order.shiprocket_shipment_id}</span>
-          </div>
-        )}
-        <div className="text-base">
-          <span className="text-ink/40">Waybill:</span>{" "}
-          <span className="font-mono text-ink select-all">{activeTrackingNumber || "Awaiting AWB assignment"}</span>
-        </div>
-        {activeShipmentStatus && (
-          <div className="text-base text-ink/70">
-            <span className="text-ink/40">Last Status:</span> {activeShipmentStatus}
-          </div>
+
+        {status && (
+          <p className="rounded-xl border border-gold-400/30 bg-gold-400/10 px-4 py-2.5 text-center text-sm font-extrabold uppercase tracking-wide text-gold-700">
+            {status}
+          </p>
         )}
 
-        {error && <p className="text-base text-red-400">{error}</p>}
+        <dl className="divide-y divide-gold-400/15 rounded-xl border border-gold-400/20 bg-ivory-deep/60">
+          {details.map((d) => (
+            <div key={d.label} className="px-4 py-2.5">
+              <dt className="text-xs font-extrabold uppercase tracking-wider text-ink/50">{d.label}</dt>
+              <dd className={`mt-0.5 break-all text-base font-bold ${d.value ? "text-ink select-all" : "text-ink/40"}`}>
+                {d.value || d.empty}
+              </dd>
+            </div>
+          ))}
+        </dl>
+
+        {error && <p className="text-sm font-semibold text-red-500">{error}</p>}
 
         {/* Booking only creates the order on Shiprocket; the AWB is assigned
             once a courier is picked in their dashboard. */}
         {!activeTrackingNumber && !isFinal && (
-          <div className="space-y-2.5 rounded-xl border border-gold-400/20 bg-ivory-deep/60 p-3">
-            <p className="text-sm text-ink/70">
-              Next step: open Shiprocket, click <strong>Ship Now</strong> and pick a courier. Then press Refresh here.
-            </p>
-            <a
-              href={SHIPROCKET_NEW_ORDERS_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-gold w-full px-4 py-2.5 text-sm font-semibold uppercase tracking-wide"
-            >
-              <ExternalLink className="h-3.5 w-3.5" /> Open Shiprocket
-            </a>
-          </div>
+          <p className="text-sm text-ink/60">
+            Next: open Shiprocket, click <strong>Ship Now</strong> and pick a courier.
+          </p>
         )}
 
-        <div className="grid grid-cols-2 gap-2 pt-1">
-          {activeTrackingNumber && (
+        <div className="space-y-2">
+          {activeTrackingNumber ? (
             <a
               href={activeTrackingUrl || activeCourier.trackFallback(activeTrackingNumber)}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-gold-400/25 bg-gold-400/5 px-3 py-2 text-center text-base font-semibold text-gold-700 hover:border-gold-300/40 hover:bg-gold-400/10"
+              className={primaryClass}
             >
-              <ExternalLink className="h-3.5 w-3.5 shrink-0" /> Track
+              <ExternalLink className="h-3.5 w-3.5" /> Track Shipment
             </a>
+          ) : (
+            !isFinal && (
+              <a href={SHIPROCKET_NEW_ORDERS_URL} target="_blank" rel="noopener noreferrer" className={primaryClass}>
+                <ExternalLink className="h-3.5 w-3.5" /> Open Shiprocket
+              </a>
+            )
           )}
           <button
             type="button"
-            onClick={handleTrackNow}
+            onClick={() => handleTrackNow()}
             disabled={busy === "track"}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-xl border border-gold-400/25 bg-gold-400/5 px-3 py-2 text-center text-base font-semibold text-gold-700 hover:border-gold-300/40 hover:bg-gold-400/10 disabled:opacity-50 ${!activeTrackingNumber ? "col-span-2" : ""}`}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-gold-400/30 bg-gold-400/5 px-4 py-3 text-sm font-semibold uppercase tracking-wide text-gold-700 transition-colors hover:border-gold-300/50 hover:bg-gold-400/10 disabled:opacity-50"
           >
-            <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${busy === "track" ? "animate-spin" : ""}`} /> {busy === "track" ? "Checking…" : "Refresh"}
+            <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${busy === "track" ? "animate-spin" : ""}`} />
+            {busy === "track" ? "Syncing…" : "Refresh Status"}
           </button>
+          {activeOrderStatus !== "delivered" && (
+            <button
+              type="button"
+              onClick={handleCancelBooking}
+              disabled={busy !== null}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-red-400/30 bg-red-500/5 px-4 py-3 text-sm font-semibold uppercase tracking-wide text-red-700 transition-colors hover:border-red-400/60 hover:bg-red-500/10 disabled:opacity-50"
+            >
+              <X className="h-3.5 w-3.5 shrink-0" />
+              {busy === "cancel" ? "Cancelling…" : "Cancel Booking"}
+            </button>
+          )}
         </div>
 
-        {(liveStatus || scans.length > 0) && (
-          <div className="mt-3 space-y-3 rounded-xl border border-gold-400/20 bg-ivory-deep/60 p-3 text-base">
-            {liveStatus && (
-              <p className="flex items-center justify-between border-b border-gold-400/20 pb-2 font-semibold capitalize text-gold-600">
-                <span>Current Status</span>
-                <span>{liveStatus}</span>
-              </p>
-            )}
-            <div className="space-y-2.5">
-              {scans.map((scan, i) => {
-                const sd = scan.ScanDetail || {};
-                return (
-                  <div key={i} className="text-ink/60">
-                    <p className="text-ink/80">
-                      {sd.Scan}
-                      {sd.ScannedLocation && <span className="text-ink/50"> — {sd.ScannedLocation}</span>}
-                    </p>
-                    {sd.StatusDateTime && (
-                      <p className="mt-0.5 text-base text-ink/35">
-                        {new Date(sd.StatusDateTime).toLocaleString("en-IN")}
-                      </p>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+        {scans.length > 0 && (
+          <ol className="space-y-3 rounded-xl border border-gold-400/20 bg-ivory-deep/60 p-4">
+            {scans.map((scan, i) => {
+              const sd = scan.ScanDetail || {};
+              return (
+                <li key={i} className="border-l-2 border-gold-400/40 pl-3 text-sm">
+                  <p className="font-semibold text-ink/80">
+                    {sd.Scan}
+                    {sd.ScannedLocation && <span className="text-ink/50"> — {sd.ScannedLocation}</span>}
+                  </p>
+                  {sd.StatusDateTime && (
+                    <p className="mt-0.5 text-ink/40">{new Date(sd.StatusDateTime).toLocaleString("en-IN")}</p>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
         )}
       </div>
     );
@@ -293,6 +335,11 @@ export default function ShipmentManager({ order }) {
         <Truck className="h-4 w-4 text-gold-600" />
         <h3 className="text-base font-semibold uppercase tracking-wide text-ink/40">Shipment</h3>
       </div>
+      {order.shipment_status && (
+        <p className="mb-3 text-sm font-semibold text-ink/60">
+          {order.shipment_status}. Check the address, then ship again.
+        </p>
+      )}
       <button
         type="button"
         onClick={() => setModalCourier("shiprocket")}

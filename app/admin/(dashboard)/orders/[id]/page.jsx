@@ -5,6 +5,7 @@ import { ArrowLeft, Package, MapPin, CreditCard } from "lucide-react";
 import { getOrderById } from "@/actions/admin/orders";
 import OrderStatusManager from "./_components/OrderStatusManager";
 import ShipmentManager from "./_components/ShipmentManager";
+import EditAddress from "./_components/EditAddress";
 import DeleteOrderButton from "../_components/DeleteOrderButton";
 import HangerGlyph from "@/components/HangerGlyph";
 import { splitVariantName } from "@/lib/variantDisplay";
@@ -53,10 +54,10 @@ export default async function AdminOrderDetailPage({ params }) {
               {order.order_items.map((item) => {
                 const { color, size } = splitVariantName(item.variant_name);
                 return (
-                <li key={item.id} className="flex items-center gap-3.5 py-4 text-base sm:text-lg font-bold">
-                  <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-gold-400/25 bg-white shadow-inner">
+                <li key={item.id} className="flex items-start gap-3.5 py-4 text-base sm:gap-4 sm:text-lg font-bold">
+                  <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-gold-400/25 bg-white shadow-inner sm:h-20 sm:w-20">
                     {item.products?.featured_image_url ? (
-                      <Image src={item.products.featured_image_url} alt="" fill sizes="56px" className="object-cover" />
+                      <Image src={item.products.featured_image_url} alt="" fill sizes="80px" className="object-cover" />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center">
                         <HangerGlyph className="h-7 w-auto text-ink/20" />
@@ -64,19 +65,31 @@ export default async function AdminOrderDetailPage({ params }) {
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-ink font-bold text-base sm:text-lg">{item.product_name}</p>
-                    <p className="flex flex-wrap items-center gap-2 text-ink/60 font-semibold text-sm sm:text-base mt-1">
-                      {item.color_hex && (
-                        <span
-                          className="h-5 w-5 sm:h-5.5 sm:w-5.5 shrink-0 rounded-full border-2 border-gold-400/40 shadow-sm"
-                          style={{ backgroundColor: item.color_hex }}
-                          title={item.color_hex}
-                        />
+                    <p className="text-ink font-bold text-base leading-snug sm:text-lg">{item.product_name}</p>
+                    {/* Size, colour and quantity as separate chips so packing mistakes are harder to make */}
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-2 rounded-lg bg-ink px-3 py-1.5 text-ivory">
+                        <span className="text-xs font-bold uppercase tracking-wider text-ivory/70">Size</span>
+                        <span className="text-lg font-black leading-none">{size || item.variant_name}</span>
+                      </span>
+                      {(color || item.color_hex) && (
+                        <span className="inline-flex items-center gap-2 rounded-lg bg-ink px-3 py-1.5 text-ivory">
+                          <span className="text-xs font-bold uppercase tracking-wider text-ivory/70">Colour</span>
+                          {item.color_hex && (
+                            <span
+                              className="h-5 w-5 shrink-0 rounded-full border-2 border-white"
+                              style={{ backgroundColor: item.color_hex }}
+                              title={item.color_hex}
+                            />
+                          )}
+                          {color && <span className="text-lg font-black leading-none">{color}</span>}
+                        </span>
                       )}
-                      {color && <span>{color}</span>}
-                      {color && size && <span className="text-ink/30">·</span>}
-                      <span>Size - {size || item.variant_name} X{item.quantity}</span>
-                    </p>
+                      <span className="inline-flex items-center gap-2 rounded-lg border border-gold-400/40 bg-gold-400/10 px-3 py-1.5">
+                        <span className="text-xs font-bold uppercase tracking-wider text-ink/60">Qty</span>
+                        <span className="text-lg font-black leading-none text-ink">{item.quantity}</span>
+                      </span>
+                    </div>
                   </div>
                   <span className="shrink-0 font-extrabold text-gold-700 text-base sm:text-lg">₹{Number(item.line_total).toLocaleString("en-IN")}</span>
                 </li>
@@ -146,6 +159,7 @@ export default async function AdminOrderDetailPage({ params }) {
                 </div>
               )}
             </div>
+            {order.order_status !== "delivered" && <EditAddress order={order} />}
           </div>
         </div>
 
@@ -156,7 +170,8 @@ export default async function AdminOrderDetailPage({ params }) {
             </div>
             <h2 className="font-display text-xl sm:text-2xl font-extrabold text-ink">Manage Status</h2>
           </div>
-          <OrderStatusManager order={order} />
+          {/* Keyed so the dropdowns reset when a Shiprocket sync changes the status. */}
+          <OrderStatusManager key={`${order.order_status}-${order.payment_status}`} order={order} />
           <p className="mt-5 text-base sm:text-lg font-semibold text-ink/70">
             Payment method: <span className="text-ink font-bold">{order.payment_method === "COD" ? "Cash on Delivery" : "Online (PayU)"}</span>
           </p>
@@ -166,7 +181,8 @@ export default async function AdminOrderDetailPage({ params }) {
               <span className="font-mono text-ink font-bold select-all">{order.payu_payment_id}</span>
             </div>
           )}
-          <ShipmentManager order={order} />
+          {/* Keyed so a cancelled or new booking starts with fresh panel state. */}
+          <ShipmentManager key={order.shiprocket_order_id || "unbooked"} order={order} />
         </div>
       </div>
     </div>
