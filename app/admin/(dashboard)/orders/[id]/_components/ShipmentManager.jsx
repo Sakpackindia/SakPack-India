@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
+import TrackingTimeline from "@/components/TrackingTimeline";
 import { Truck, RefreshCw, PackageCheck, ExternalLink, X, RadioTower } from "lucide-react";
 
 const POLL_INTERVAL_MS = 15000;
@@ -15,12 +16,6 @@ const labelClass = "mb-1.5 block text-xs sm:text-sm font-extrabold uppercase tra
 const COURIERS = {
   shiprocket: { label: "Shiprocket", endpoint: "/api/shiprocket", trackFallback: (n) => `https://shiprocket.co/tracking/${n}` },
 };
-
-function formatScanTime(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-}
 
 async function postJson(endpoint, body) {
   const res = await fetch(endpoint, {
@@ -227,7 +222,7 @@ export default function ShipmentManager({ order }) {
   if (isBooked) {
     const status = liveStatus || activeShipmentStatus;
     // Stored as "Shiprocket (Delhivery)"; the courier's own name is what matters.
-    const courierLabel = (activeCourierName || "").match(/^Shiprocket ((.+))$/)?.[1];
+    const courierLabel = (activeCourierName || "").match(/^Shiprocket \((.+)\)$/)?.[1];
     const references = [
       { label: "Courier", value: courierLabel || (activeTrackingNumber ? activeCourierName : null) },
       { label: "Order ID", value: order.shiprocket_order_id },
@@ -325,28 +320,7 @@ export default function ShipmentManager({ order }) {
           )}
         </div>
 
-        {scans.length > 0 && (
-          <div className="rounded-2xl border border-gold-400/25 bg-white p-4">
-            <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-ink/60">Tracking History</h4>
-            <ol className="ml-1.5 border-l-2 border-gold-400/30">
-              {scans.map((scan, i) => {
-                const sd = scan.ScanDetail || {};
-                // Couriers often repeat the location inside the activity text.
-                const showLocation = sd.ScannedLocation && !String(sd.Scan || "").includes(sd.ScannedLocation);
-                return (
-                  <li key={i} className="relative pb-4 pl-4 text-sm last:pb-0">
-                    <span
-                      className={`absolute -left-[7px] top-1 h-3 w-3 rounded-full border-2 border-white ${i === 0 ? "bg-gold-600" : "bg-gold-400/50"}`}
-                    />
-                    <p className="break-words font-semibold leading-snug text-ink/85">{sd.Scan}</p>
-                    {showLocation && <p className="break-words text-ink/55">{sd.ScannedLocation}</p>}
-                    {sd.StatusDateTime && <p className="mt-0.5 text-xs text-ink/45">{formatScanTime(sd.StatusDateTime)}</p>}
-                  </li>
-                );
-              })}
-            </ol>
-          </div>
-        )}
+        <TrackingTimeline scans={scans} />
       </div>
     );
   }

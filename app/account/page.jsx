@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { logout } from "@/actions/auth";
 import AccountTabs from "./_components/AccountTabs";
 import AccountHero from "./_components/AccountHero";
+import OrdersSync from "./_components/OrdersSync";
 
 export const metadata = { title: "My Account" };
 
@@ -40,6 +41,7 @@ export default async function AccountPage() {
           <AccountHero profile={profile} orderCount={orders?.length || 0} logoutAction={logout} />
 
           <AccountTabs profile={profile} orders={orders} />
+          <OrdersSync />
         </div>
       </main>
       <Footer />

@@ -3,21 +3,27 @@
 import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { Banknote, CreditCard } from "lucide-react";
+import { Banknote, CreditCard, Wallet } from "lucide-react";
 import { splitVariantName } from "@/lib/variantDisplay";
 import { motion } from "framer-motion";
 import { useCart } from "@/context/CartContext";
 import { useToast } from "@/context/ToastContext";
 import { processCheckout, validateCoupon } from "@/actions/checkout";
-import { calculateQuantityDiscount, calculateBundleDiscount, nonBundleCartQuantity } from "@/lib/constants";
+import {
+  calculateQuantityDiscount,
+  calculateBundleDiscount,
+  nonBundleCartQuantity,
+  calculateAdvanceAmount,
+  hasCodCharge,
+} from "@/lib/constants";
 import OrderConfirmation from "./OrderConfirmation";
 
 const inputClass =
   "w-full rounded-2xl border border-gold-400/35 bg-white/95 px-4 sm:px-5 py-3.5 text-base sm:text-lg font-bold text-ink placeholder:text-ink/40 transition-all duration-300 focus:border-gold-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-gold-400/20 hover:border-gold-400/60 shadow-sm";
 const labelClass = "mb-1.5 block text-xs sm:text-sm font-extrabold uppercase tracking-wider text-ink/80";
 
-export default function CheckoutForm({ codEnabled, payuEnabled, shipping, quantityDiscount, bundleSettings }) {
-  const { cart, cartSubtotal, cartCount, clearCart, updateQuantity, appliedCoupon, applyCouponCode, removeCoupon } = useCart();
+export default function CheckoutForm({ codEnabled, payuEnabled, partialEnabled, partialPercent, shipping, quantityDiscount, bundleSettings }) {
+  const { cart, cartSubtotal, cartCount, clearCart, updateQuantity, updatePrices, appliedCoupon, applyCouponCode, removeCoupon } = useCart();
   const { showToast } = useToast();
 
   const [form, setForm] = useState({
@@ -29,7 +35,9 @@ export default function CheckoutForm({ codEnabled, payuEnabled, shipping, quanti
     state: "",
     postalCode: "",
   });
-  const [paymentMethod, setPaymentMethod] = useState(codEnabled ? "COD" : payuEnabled ? "PAYU" : null);
+  const [paymentMethod, setPaymentMethod] = useState(
+    codEnabled ? "COD" : payuEnabled ? "PAYU" : partialEnabled ? "PARTIAL" : null
+  );
   const [submitting, setSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState(null);
   const [couponInput, setCouponInput] = useState("");
@@ -37,12 +45,15 @@ export default function CheckoutForm({ codEnabled, payuEnabled, shipping, quanti
   const [errors, setErrors] = useState({});
 
   const shippingCost = cartSubtotal >= shipping.free_threshold ? 0 : shipping.flat_rate;
-  const codCost = paymentMethod === "COD" ? shipping.cod_charge : 0;
+  const codCost = hasCodCharge(paymentMethod) ? shipping.cod_charge : 0;
   const couponDiscount = appliedCoupon?.discountAmount || 0;
   const nonBundleQty = nonBundleCartQuantity(cart);
   const qtyDiscount = calculateQuantityDiscount(nonBundleQty, quantityDiscount);
   const bundleDiscount = calculateBundleDiscount(cart, bundleSettings);
   const total = Math.max(0, cartSubtotal + shippingCost + codCost - couponDiscount - qtyDiscount - bundleDiscount);
+  // What the partial option would charge, shown even before it is selected.
+  const partialTotal = total - codCost + shipping.cod_charge;
+  const advance = calculateAdvanceAmount(partialTotal, partialPercent);
 
   const handleApplyCoupon = async () => {
     if (!couponInput) return;
@@ -118,6 +129,11 @@ export default function CheckoutForm({ codEnabled, payuEnabled, shipping, quanti
     setSubmitting(false);
 
     if (!result.success) {
+      if (result.priceUpdates) {
+        updatePrices(result.priceUpdates);
+        // The discount was worked out on the old prices.
+        removeCoupon();
+      }
       showToast(result.error || "Something went wrong. Please try again.", "error");
       return;
     }
@@ -349,6 +365,49 @@ export default function CheckoutForm({ codEnabled, payuEnabled, shipping, quanti
                   </div>
                 </label>
               )}
+
+              {partialEnabled && (
+                <label
+                  className={`group relative flex cursor-pointer items-start gap-3.5 rounded-2xl border p-4 sm:col-span-2 sm:p-5 transition-all duration-300 ${
+                    paymentMethod === "PARTIAL"
+                      ? "border-gold-500 bg-gold-400/15 shadow-md ring-2 ring-gold-400/30"
+                      : "border-gold-400/30 bg-ivory/40 hover:border-gold-400/60"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="pm"
+                    checked={paymentMethod === "PARTIAL"}
+                    onChange={() => setPaymentMethod("PARTIAL")}
+                    className="sr-only"
+                  />
+
+                  <div className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-300 ${
+                    paymentMethod === "PARTIAL" ? "border-gold-600 bg-gold-600 shadow-sm" : "border-ink/30 bg-white"
+                  }`}>
+                    <div className={`h-2 w-2 rounded-full bg-white transition-transform duration-300 ${paymentMethod === "PARTIAL" ? "scale-100" : "scale-0"}`} />
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-2">
+                        <Wallet className={`h-5 w-5 shrink-0 ${paymentMethod === "PARTIAL" ? "text-gold-700" : "text-ink/60"}`} />
+                        <span className="font-display text-base font-black uppercase tracking-wider text-ink">
+                          Pay {partialPercent}% Now
+                        </span>
+                      </div>
+                      {shipping.cod_charge > 0 && (
+                        <span className="self-start sm:self-auto text-[11px] font-black uppercase tracking-wider text-amber-800 bg-amber-400/20 border border-amber-400/40 px-2.5 py-0.5 rounded-full shrink-0">
+                          +₹{shipping.cod_charge} COD Fee
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-2 text-xs sm:text-sm text-ink/75 font-medium leading-relaxed">
+                      Pay ₹{advance.toLocaleString("en-IN")} online now and ₹{(partialTotal - advance).toLocaleString("en-IN")} in cash when your order is delivered.
+                    </p>
+                  </div>
+                </label>
+              )}
             </div>
 
 
@@ -364,6 +423,8 @@ export default function CheckoutForm({ codEnabled, payuEnabled, shipping, quanti
                   <span className="h-4 w-4 animate-spin rounded-full border-2 border-gold-300 border-t-transparent" />
                   Processing Order…
                 </span>
+              ) : paymentMethod === "PARTIAL" ? (
+                `Pay Advance — ₹${advance.toLocaleString("en-IN")}`
               ) : (
                 `Place Order — ₹${total.toLocaleString("en-IN")}`
               )}
@@ -460,6 +521,18 @@ export default function CheckoutForm({ codEnabled, payuEnabled, shipping, quanti
               <span className="text-gold-700">Total Payable</span>
               <span className="font-display font-black text-ink">₹{total.toLocaleString("en-IN")}</span>
             </div>
+            {paymentMethod === "PARTIAL" && (
+              <div className="space-y-1.5 rounded-2xl border border-gold-400/35 bg-gold-400/10 px-4 py-3">
+                <div className="flex justify-between font-black text-ink">
+                  <span>Pay now ({partialPercent}%)</span>
+                  <span>₹{advance.toLocaleString("en-IN")}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Pay on delivery</span>
+                  <span className="font-bold text-ink">₹{(total - advance).toLocaleString("en-IN")}</span>
+                </div>
+              </div>
+            )}
           </div>
 
           {appliedCoupon ? (

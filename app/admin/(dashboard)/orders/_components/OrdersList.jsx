@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Search, X, Eye, ChevronLeft, ChevronRight } from "lucide-react";
 import DeleteOrderButton from "./DeleteOrderButton";
 import { DEFAULT_FILTERS, filterOrders } from "./orderFilters";
+import { codAmountDue } from "@/lib/constants";
 
 const PAGE_SIZE = 20;
 // sessionStorage rather than the URL: a search can contain a customer's phone
@@ -32,11 +33,18 @@ const SELECTS = [
       ["has_awb", "AWB assigned"],
     ],
   },
-  { key: "payment", label: "Payment method", options: [["all", "All"], ["COD", "COD"], ["PAYU", "Online"]] },
+  { key: "payment", label: "Payment method", options: [["all", "All"], ["COD", "COD"], ["PAYU", "Online"], ["PARTIAL", "Partial"]] },
   {
     key: "paymentStatus",
     label: "Payment status",
-    options: [["all", "All"], ["pending", "Pending"], ["paid", "Paid"], ["failed", "Failed"], ["refunded", "Refunded"]],
+    options: [
+      ["all", "All"],
+      ["pending", "Pending"],
+      ["partially_paid", "Partially paid"],
+      ["paid", "Paid"],
+      ["failed", "Failed"],
+      ["refunded", "Refunded"],
+    ],
   },
   {
     key: "date",
@@ -64,7 +72,12 @@ const customerLine = (o) =>
   [o.addresses?.phone || o.profiles?.phone, [o.addresses?.city, o.addresses?.postal_code].filter(Boolean).join(" ")]
     .filter(Boolean)
     .join(" · ");
-const paymentLabel = (o) => `${o.payment_method === "COD" ? "COD" : "Online"} · ${o.payment_status}`;
+const METHOD_NAMES = { COD: "COD", PAYU: "Online", PARTIAL: "Partial" };
+const paymentLabel = (o) => {
+  const label = `${METHOD_NAMES[o.payment_method] || o.payment_method} · ${o.payment_status.replace("_", " ")}`;
+  const due = o.payment_method === "PARTIAL" ? codAmountDue(o) : 0;
+  return due > 0 ? `${label} · collect ${rupees(due)}` : label;
+};
 const shippingLabel = (o) => {
   if (o.tracking_number) return o.tracking_number;
   return o.shiprocket_order_id ? "Booked, no AWB" : "Not booked";

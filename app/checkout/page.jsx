@@ -6,19 +6,21 @@ import { isPayuEnabled } from "@/actions/checkout";
 import { getShippingSettings } from "@/actions/admin/shipping";
 import { getQuantityDiscountSettings } from "@/actions/admin/quantityDiscount";
 import { getBundleSettings } from "@/actions/bundle";
-import { isCodEnabled, isOnlinePaymentEnabled } from "@/actions/settings";
+import { isCodEnabled, isOnlinePaymentEnabled, isPartialPaymentEnabled, getPartialPaymentPercent } from "@/actions/settings";
 import { ShieldCheck } from "lucide-react";
 
 export const metadata = { title: "Checkout" };
 
 export default async function CheckoutPage() {
-  const [payuConfigured, shipping, quantityDiscount, bundleSettings, codEnabled, onlinePaymentEnabled] = await Promise.all([
+  const [payuConfigured, shipping, quantityDiscount, bundleSettings, codEnabled, onlinePaymentEnabled, partialEnabled, partialPercent] = await Promise.all([
     isPayuEnabled(),
     getShippingSettings(),
     getQuantityDiscountSettings(),
     getBundleSettings(),
     isCodEnabled(),
     isOnlinePaymentEnabled(),
+    isPartialPaymentEnabled(),
+    getPartialPaymentPercent(),
   ]);
 
   return (
@@ -34,6 +36,8 @@ export default async function CheckoutPage() {
           <CheckoutForm
             codEnabled={codEnabled}
             payuEnabled={payuConfigured && onlinePaymentEnabled}
+            partialEnabled={payuConfigured && onlinePaymentEnabled && partialEnabled}
+            partialPercent={partialPercent}
             shipping={shipping}
             quantityDiscount={quantityDiscount}
             bundleSettings={bundleSettings}

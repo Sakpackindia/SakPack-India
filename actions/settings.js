@@ -2,6 +2,8 @@
 
 import { unstable_cache, revalidateTag } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isAdmin } from "@/lib/adminAuth";
+import { DEFAULT_PARTIAL_PERCENT, parsePartialPercent } from "@/lib/constants";
 
 // Default settings (fallback if table doesn't exist, and to backfill any
 // keys that don't have a row in the DB yet).
@@ -17,6 +19,16 @@ const DEFAULT_SETTINGS = {
   youtube_url: { value: "https://youtube.com/@sakpackindia", category: "social", description: "YouTube channel URL" },
   cod_enabled: { value: "true", category: "payment", description: "Allow Cash on Delivery at checkout" },
   online_payment_enabled: { value: "true", category: "payment", description: "Allow online payment (PayU) at checkout" },
+  partial_payment_enabled: {
+    value: "false",
+    category: "payment",
+    description: "Let customers pay a part online and the rest on delivery (needs Online Payment on)",
+  },
+  partial_payment_percent: {
+    value: String(DEFAULT_PARTIAL_PERCENT),
+    category: "payment",
+    description: "Partial Payment — advance % paid online (1 to 99)",
+  },
 
   home_hero_badge_text: { value: "LOVED BY 10,000+ WOMEN", category: "home_hero", description: "Hero — badge text above the title" },
   home_hero_button_text: { value: "Shop Now", category: "home_hero", description: "Hero — button text" },
@@ -373,7 +385,23 @@ export async function isOnlinePaymentEnabled() {
   return settings.online_payment_enabled?.value !== "false";
 }
 
+// Off unless an admin has switched it on: it needs a database migration first.
+export async function isPartialPaymentEnabled() {
+  const settings = await getSiteSettings();
+  return settings.partial_payment_enabled?.value === "true";
+}
+
+export async function getPartialPaymentPercent() {
+  const settings = await getSiteSettings();
+  return parsePartialPercent(settings.partial_payment_percent?.value) ?? DEFAULT_PARTIAL_PERCENT;
+}
+
 export async function updateSiteSetting(key, value) {
+  if (!(await isAdmin())) return { success: false, error: "Not authorised. Please log in again." };
+  if (key === "partial_payment_percent" && parsePartialPercent(value) === null) {
+    return { success: false, error: "Advance percentage must be a whole number from 1 to 99." };
+  }
+
   try {
     const supabase = createAdminClient();
     const meta = DEFAULT_SETTINGS[key];

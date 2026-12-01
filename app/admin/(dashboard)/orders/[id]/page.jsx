@@ -9,6 +9,7 @@ import EditAddress from "./_components/EditAddress";
 import DeleteOrderButton from "../_components/DeleteOrderButton";
 import HangerGlyph from "@/components/HangerGlyph";
 import { splitVariantName } from "@/lib/variantDisplay";
+import { codAmountDue, paymentMethodLabel } from "@/lib/constants";
 
 export const metadata = { title: "Order Detail" };
 
@@ -133,6 +134,18 @@ export default async function AdminOrderDetailPage({ params }) {
                 <span>Total</span>
                 <span className="text-gold-700 font-black">₹{Number(order.total_amount).toLocaleString("en-IN")}</span>
               </div>
+              {order.payment_method === "PARTIAL" && (
+                <div className="space-y-2 rounded-2xl border border-gold-400/35 bg-gold-400/10 px-4 py-3">
+                  <div className="flex justify-between text-emerald-700 font-extrabold">
+                    <span>Advance paid online</span>
+                    <span>₹{Number(order.advance_amount).toLocaleString("en-IN")}</span>
+                  </div>
+                  <div className="flex justify-between text-ink font-extrabold">
+                    <span>To collect on delivery</span>
+                    <span>₹{codAmountDue(order).toLocaleString("en-IN")}</span>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -173,9 +186,9 @@ export default async function AdminOrderDetailPage({ params }) {
           {/* Keyed so the dropdowns reset when a Shiprocket sync changes the status. */}
           <OrderStatusManager key={`${order.order_status}-${order.payment_status}`} order={order} />
           <p className="mt-5 text-base sm:text-lg font-semibold text-ink/70">
-            Payment method: <span className="text-ink font-bold">{order.payment_method === "COD" ? "Cash on Delivery" : "Online (PayU)"}</span>
+            Payment method: <span className="text-ink font-bold">{paymentMethodLabel(order.payment_method)}</span>
           </p>
-          {order.payment_method === "PAYU" && order.payu_payment_id && (
+          {order.payment_method !== "COD" && order.payu_payment_id && (
             <div className="mt-4 border-t border-gold-400/20 pt-4 text-sm sm:text-base font-semibold">
               <span className="block text-ink/50 uppercase tracking-wider font-extrabold">PayU Payment ID</span>
               <span className="font-mono text-ink font-bold select-all">{order.payu_payment_id}</span>

@@ -1,12 +1,59 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
-import { SHIPPING_DEFAULTS, calculateQuantityDiscount, calculateBundleDiscount, nonBundleCartQuantity } from "@/lib/constants";
-import { isCodEnabled, isOnlinePaymentEnabled } from "@/actions/settings";
+import {
+  SHIPPING_DEFAULTS,
+  calculateQuantityDiscount,
+  calculateBundleDiscount,
+  nonBundleCartQuantity,
+  calculateAdvanceAmount,
+  hasCodCharge,
+} from "@/lib/constants";
+import { isCodEnabled, isOnlinePaymentEnabled, isPartialPaymentEnabled, getPartialPaymentPercent } from "@/actions/settings";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { priceCartItems } from "@/lib/orderPricing";
 import { getQuantityDiscountSettings } from "@/actions/admin/quantityDiscount";
 import { getBundleSettings } from "@/actions/bundle";
 import { isPayuEnabled as isPayuConfigured, getPayuActionUrl, generatePayuHash } from "@/lib/payu";
 import { sendBrevoEmail, orderConfirmationEmailHtml } from "@/lib/brevo";
+
+const PAYMENT_METHODS = ["COD", "PAYU", "PARTIAL"];
+
+function validateAddress(input) {
+  const text = (key) => (typeof input?.[key] === "string" ? input[key].trim().slice(0, 200) : "");
+  const address = {
+    fullName: text("fullName"),
+    phone: text("phone"),
+    addressLine1: text("addressLine1"),
+    addressLine2: text("addressLine2"),
+    city: text("city"),
+    state: text("state"),
+    postalCode: text("postalCode"),
+  };
+  const valid =
+    address.fullName.length >= 3 &&
+    /^[6-9][0-9]{9}$/.test(address.phone) &&
+    address.addressLine1 &&
+    address.city &&
+    address.state &&
+    /^[0-9]{6}$/.test(address.postalCode);
+  return valid ? address : null;
+}
+
+// Why the chosen method can't be used right now, or null if it can.
+async function paymentMethodProblem(method) {
+  if (!PAYMENT_METHODS.includes(method)) return "Please choose a payment method.";
+  if (method === "COD") {
+    return (await isCodEnabled()) ? null : "Cash on Delivery is currently unavailable. Please pay online instead.";
+  }
+  if (!isPayuConfigured() || !(await isOnlinePaymentEnabled())) {
+    return "Online payment is currently unavailable. Please choose Cash on Delivery.";
+  }
+  if (method === "PARTIAL" && !(await isPartialPaymentEnabled())) {
+    return "Partial payment is currently unavailable. Please choose another method.";
+  }
+  return null;
+}
 
 async function sendOrderConfirmationEmail({ email, customerName, orderNumber, items, totalAmount }) {
   if (!email) return;
@@ -31,7 +78,8 @@ async function resolveCoupon(supabase, code, subtotal) {
   const { data: coupon } = await supabase
     .from("coupons")
     .select("*")
-    .ilike("code", code)
+    // Escaped so "%" or "_" in a typed code can't match some other coupon.
+    .ilike("code", String(code).replace(/[\\%_]/g, "\\$&"))
     .eq("is_active", true)
     .maybeSingle();
 
@@ -58,7 +106,7 @@ export async function validateCoupon(code, subtotal) {
   return { valid: true, discountAmount: result.discountAmount };
 }
 
-export async function processCheckout(addressInput, items, paymentMethod, couponCode) {
+export async function processCheckout(addressInput, cartItems, paymentMethod, couponCode) {
   const supabase = await createClient();
   const {
     data: { user },
@@ -68,54 +116,27 @@ export async function processCheckout(addressInput, items, paymentMethod, coupon
     return { success: false, error: "Please log in to complete checkout.", requiresLogin: true };
   }
 
-  if (!items || items.length === 0) {
-    return { success: false, error: "Your cart is empty." };
-  }
+  const problem = await paymentMethodProblem(paymentMethod);
+  if (problem) return { success: false, error: problem };
 
-  if (paymentMethod === "COD" && !(await isCodEnabled())) {
-    return { success: false, error: "Cash on Delivery is currently unavailable. Please pay online instead." };
-  }
-  if (paymentMethod === "PAYU" && !(await isOnlinePaymentEnabled())) {
-    return { success: false, error: "Online payment is currently unavailable. Please choose Cash on Delivery." };
-  }
+  const shipTo = validateAddress(addressInput);
+  if (!shipTo) return { success: false, error: "Please check your shipping address." };
 
-  // 1. Save the shipping address (reuse existing latest address if present)
-  const { data: existingAddress } = await supabase
-    .from("addresses")
-    .select("id")
-    .eq("user_id", user.id)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  // Orders are written with the service-role client: customers can't insert
+  // orders themselves, so totals and payment status can only come from here.
+  const admin = createAdminClient();
 
-  const addressPayload = {
-    user_id: user.id,
-    full_name: addressInput.fullName,
-    phone: addressInput.phone,
-    address_line_1: addressInput.addressLine1,
-    address_line_2: addressInput.addressLine2 || null,
-    city: addressInput.city,
-    state: addressInput.state,
-    postal_code: addressInput.postalCode,
-    country: "India",
-    is_default: true,
-  };
-
-  let addressId;
-  if (existingAddress) {
-    await supabase.from("addresses").update(addressPayload).eq("id", existingAddress.id);
-    addressId = existingAddress.id;
-  } else {
-    const { data: newAddress, error: addressError } = await supabase
-      .from("addresses")
-      .insert(addressPayload)
-      .select("id")
-      .single();
-    if (addressError || !newAddress) {
-      return { success: false, error: addressError?.message || "Failed to save address." };
-    }
-    addressId = newAddress.id;
+  // 1. Prices and product details come from the database, not the browser.
+  const priced = await priceCartItems(admin, cartItems);
+  if (priced.error) return { success: false, error: priced.error };
+  if (Object.keys(priced.priceUpdates).length) {
+    return {
+      success: false,
+      error: "Some prices have changed. Your bag is updated — please check the total and place the order again.",
+      priceUpdates: priced.priceUpdates,
+    };
   }
+  const items = priced.items;
 
   // 2. Totals
   const subtotal = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
@@ -126,7 +147,7 @@ export async function processCheckout(addressInput, items, paymentMethod, coupon
   const shippingCost = subtotal >= (shipping.free_threshold ?? SHIPPING_DEFAULTS.free_threshold)
     ? 0
     : shipping.flat_rate ?? SHIPPING_DEFAULTS.flat_rate;
-  const codCost = paymentMethod === "COD" ? shipping.cod_charge ?? SHIPPING_DEFAULTS.cod_charge : 0;
+  const codCost = hasCodCharge(paymentMethod) ? shipping.cod_charge ?? SHIPPING_DEFAULTS.cod_charge : 0;
 
   const couponResult = await resolveCoupon(supabase, couponCode, subtotal);
   if (couponResult.error) {
@@ -144,11 +165,59 @@ export async function processCheckout(addressInput, items, paymentMethod, coupon
 
   const totalAmount = Math.max(0, subtotal + shippingCost + codCost - discountAmount);
 
+  const isOnline = paymentMethod !== "COD";
+  const advanceAmount =
+    paymentMethod === "PARTIAL" ? calculateAdvanceAmount(totalAmount, await getPartialPaymentPercent()) : 0;
+  if (paymentMethod === "PARTIAL" && (advanceAmount < 1 || advanceAmount >= totalAmount)) {
+    return { success: false, error: "Partial payment isn't available for this order amount." };
+  }
+
+  // 3. Save the shipping address (reuse existing latest address if present)
+  const { data: existingAddress } = await supabase
+    .from("addresses")
+    .select("id")
+    .eq("user_id", user.id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const addressPayload = {
+    user_id: user.id,
+    full_name: shipTo.fullName,
+    phone: shipTo.phone,
+    address_line_1: shipTo.addressLine1,
+    address_line_2: shipTo.addressLine2 || null,
+    city: shipTo.city,
+    state: shipTo.state,
+    postal_code: shipTo.postalCode,
+    country: "India",
+    is_default: true,
+  };
+
+  let addressId;
+  if (existingAddress) {
+    await supabase.from("addresses").update(addressPayload).eq("id", existingAddress.id);
+    addressId = existingAddress.id;
+  } else {
+    const { data: newAddress, error: addressError } = await supabase
+      .from("addresses")
+      .insert(addressPayload)
+      .select("id")
+      .single();
+    if (addressError || !newAddress) {
+      console.error("Save address failed:", addressError);
+      return { success: false, error: "Failed to save address." };
+    }
+    addressId = newAddress.id;
+  }
+
+  // 4. Create the order
   const orderNumber = `SPK-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 1000)
     .toString()
     .padStart(3, "0")}`;
+  const txnid = orderNumber.replace(/-/g, "");
 
-  const { data: order, error: orderError } = await supabase
+  const { data: order, error: orderError } = await admin
     .from("orders")
     .insert({
       order_number: orderNumber,
@@ -165,12 +234,16 @@ export async function processCheckout(addressInput, items, paymentMethod, coupon
       payment_method: paymentMethod,
       payment_status: "pending",
       order_status: "pending",
+      ...(isOnline ? { payu_txnid: txnid } : {}),
+      // Only sent for partial orders, so other methods don't depend on the column.
+      ...(advanceAmount ? { advance_amount: advanceAmount } : {}),
     })
     .select("id, order_number")
     .single();
 
   if (orderError || !order) {
-    return { success: false, error: orderError?.message || "Failed to create order." };
+    console.error("Create order failed:", orderError);
+    return { success: false, error: "Failed to create order." };
   }
 
   const orderItems = items.map((item) => ({
@@ -179,39 +252,34 @@ export async function processCheckout(addressInput, items, paymentMethod, coupon
     variant_id: item.variantId,
     product_name: item.name,
     variant_name: item.variantName,
-    color_hex: item.colorHex || null,
+    color_hex: item.colorHex,
     price_at_purchase: item.price,
     quantity: item.quantity,
     line_total: item.price * item.quantity,
   }));
 
-  const { error: itemsError } = await supabase.from("order_items").insert(orderItems);
+  const { error: itemsError } = await admin.from("order_items").insert(orderItems);
   if (itemsError) {
+    console.error("Save order items failed:", itemsError);
+    // Never leave an order without items behind.
+    await admin.from("orders").delete().eq("id", order.id);
     return { success: false, error: "Failed to save order items." };
   }
 
-  if (paymentMethod === "PAYU") {
-    if (!isPayuConfigured()) {
-      return { success: false, error: "Online payments are not configured yet. Please choose Cash on Delivery." };
-    }
+  // 5. Online (full or advance): hand over to PayU. Stock and the email follow
+  // once the payment is confirmed (lib/payuFulfillment.js).
+  if (isOnline) {
     try {
       const key = process.env.PAYU_MERCHANT_KEY;
       const salt = process.env.PAYU_MERCHANT_SALT;
-      const txnid = order.order_number.replace(/-/g, "");
-      const amount = totalAmount.toFixed(2);
-      const productinfo = "Sakpack Order";
-      const firstname = addressInput.fullName.trim();
+      const amount = (advanceAmount || totalAmount).toFixed(2);
+      const productinfo = advanceAmount ? "Sakpack Order Advance" : "Sakpack Order";
+      const firstname = shipTo.fullName;
       const email = user.email || "guest@sakpack.com";
-      const phone = addressInput.phone;
+      const phone = shipTo.phone;
       const callbackUrl = `${process.env.NEXT_PUBLIC_SITE_URL}/api/payu/callback`;
 
       const hash = generatePayuHash({ key, txnid, amount, productinfo, firstname, email }, salt);
-
-      // orders has no UPDATE RLS policy for the customer session (only
-      // SELECT/INSERT of their own rows) — same class of bug as the stock
-      // decrement below, same fix: route it through the service-role client.
-      const { createAdminClient: createAdminClientForOrder } = await import("@/lib/supabase/admin");
-      await createAdminClientForOrder().from("orders").update({ payu_txnid: txnid }).eq("id", order.id);
 
       return {
         success: true,
@@ -238,15 +306,13 @@ export async function processCheckout(addressInput, items, paymentMethod, coupon
     }
   }
 
-  // product_variants only has a public read RLS policy — no update policy
-  // for the customer's own session — so this must run with the service-role
-  // client, same as the PayU path above already does.
-  const { createAdminClient } = await import("@/lib/supabase/admin");
-  await decrementStock(createAdminClient(), items);
+  // product_variants only has a public read RLS policy, so stock is updated
+  // with the service-role client.
+  await decrementStock(admin, items);
 
   await sendOrderConfirmationEmail({
     email: user.email,
-    customerName: addressInput.fullName.trim(),
+    customerName: shipTo.fullName,
     orderNumber: order.order_number,
     items: items.map((item) => ({ name: item.name, quantity: item.quantity, lineTotal: item.price * item.quantity })),
     totalAmount,

@@ -12,7 +12,7 @@ export default async function SettingsPage() {
         <h1 className="font-display text-3xl font-semibold text-ink">
           Site <span className="font-semibold text-transparent bg-clip-text bg-gradient-to-r from-gold-600 via-gold-500 to-gold-700">Settings</span>
         </h1>
-        <p className="text-base text-ink/50 font-semibold mt-1">Manage contact details, social links, and brand information.</p>
+        <p className="text-base text-ink/50 font-semibold mt-1">Payment methods, brand details, contact info and social links.</p>
       </div>
 
       <SettingsForm initialSettings={settings} />

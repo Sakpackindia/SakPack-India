@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { toOrderStatus } from "@/lib/shiprocket";
 
 // Shiprocket pushes order/shipment status changes here as they happen, so
 // the order-detail pages can reflect live status without anyone manually
@@ -25,25 +26,6 @@ export async function OPTIONS() {
   return new Response(null, { status: 200, headers: corsHeaders });
 }
 
-// A cancelled booking does not cancel the order: it can be booked again.
-function normalizeOrderStatus(rawStatus) {
-  const s = (rawStatus || "").trim().toLowerCase();
-  // Exact match: "Undelivered" and "RTO Delivered" are not deliveries.
-  if (s === "delivered") return "delivered";
-  if (s.includes("cancel") || s.includes("rto") || s.includes("undelivered")) return null;
-  if (
-    s.includes("transit") ||
-    s.includes("shipped") ||
-    s.includes("dispatch") ||
-    s.includes("out for delivery") ||
-    s.includes("picked") ||
-    s.includes("pickup")
-  ) {
-    return "shipped";
-  }
-  return null;
-}
-
 export async function POST(request) {
   // Shiprocket's own "Test Webhook" button sends a POST with an empty body —
   // request.json() throws on that, which used to surface as a raw error
@@ -63,10 +45,14 @@ export async function POST(request) {
   // Shiprocket's own "Test Webhook" button in the dashboard sends a payload
   // with none of these identifiers — let that through without a secret check
   // so the test button works, same as it does with no order to update.
-  const shiprocketOrderId = payload.order_id ? String(payload.order_id) : null;
+  // `sr_order_id` is Shiprocket's own id (our shiprocket_order_id). `order_id`
+  // is the reference we sent when booking, but is still tried as an id in case
+  // a payload carries it there.
+  const srOrderId = payload.sr_order_id ? String(payload.sr_order_id) : null;
+  const orderRef = payload.order_id ? String(payload.order_id) : null;
   const shiprocketShipmentId = payload.shipment_id ? String(payload.shipment_id) : null;
-  const awbCode = payload.awb || payload.awb_code || null;
-  const isTestPing = !shiprocketOrderId && !shiprocketShipmentId && !awbCode;
+  const awbCode = payload.awb || payload.awb_code ? String(payload.awb || payload.awb_code) : null;
+  const isTestPing = !srOrderId && !orderRef && !shiprocketShipmentId && !awbCode;
 
   if (!isTestPing) {
     const expectedKey = process.env.SHIPROCKET_WEBHOOK_SECRET;
@@ -81,11 +67,35 @@ export async function POST(request) {
     return Response.json({ success: true, message: "Test ping received." }, { headers: corsHeaders });
   }
 
+  // A return shipment travels back to us; its "Delivered" is not a delivery.
+  if (Number(payload.is_return) === 1) {
+    return Response.json({ success: true, message: "Return shipment; ignored." }, { headers: corsHeaders });
+  }
+
   const admin = createAdminClient();
 
-  let query = admin.from("orders").select("id, tracking_number").limit(1);
-  if (shiprocketOrderId) query = query.eq("shiprocket_order_id", shiprocketOrderId);
-  else query = query.eq("shiprocket_shipment_id", shiprocketShipmentId);
+  const lookups = [
+    ["shiprocket_order_id", srOrderId],
+    ["shiprocket_order_id", orderRef],
+    ["shiprocket_shipment_id", shiprocketShipmentId],
+    ["tracking_number", awbCode],
+  ];
+  let order = null;
+  for (const [column, value] of lookups) {
+    if (!value) continue;
+    const { data, error } = await admin
+      .from("orders")
+      .select("id, order_status, tracking_number")
+      .eq(column, value)
+      .limit(1)
+      .maybeSingle();
+    if (error) {
+      console.error("Courier webhook: order lookup failed:", error);
+      return Response.json({ success: false }, { status: 500, headers: corsHeaders });
+    }
+    order = data;
+    if (order) break;
+  }
 
   // Shiprocket's own "Test Webhook" button sends a sample payload with a
   // fake order_id that will never match a real order — responding with an
@@ -93,23 +103,31 @@ export async function POST(request) {
   // dashboard report the test as failed. Real webhooks for orders we don't
   // recognize (deleted, wrong store, etc.) should be silently accepted too —
   // Shiprocket has nothing useful to do with a failure response either way.
-  const { data: order } = await query.maybeSingle();
   if (!order) return Response.json({ success: true, message: "No matching order; ignored." }, { headers: corsHeaders });
 
-  const currentStatus = payload.current_status || payload.shipment_status || payload.status || null;
+  const currentStatus = String(payload.current_status || payload.shipment_status || payload.status || "") || null;
   const courierName = payload.courier_name || null;
-  const orderStatus = normalizeOrderStatus(currentStatus);
+  const orderStatus = toOrderStatus(currentStatus);
+
+  // Delivered and cancelled are final, and a late event must not undo a delivery.
+  if (order.order_status === "delivered" && orderStatus !== "delivered") {
+    return Response.json({ success: true, message: "Already delivered; ignored." }, { headers: corsHeaders });
+  }
 
   const update = { updated_at: new Date().toISOString() };
   if (currentStatus) update.shipment_status = currentStatus;
-  if (orderStatus) update.order_status = orderStatus;
+  if (orderStatus && !["delivered", "cancelled"].includes(order.order_status)) update.order_status = orderStatus;
   if (awbCode && !order.tracking_number) {
     update.tracking_number = awbCode;
     update.tracking_url = `https://shiprocket.co/tracking/${awbCode}`;
   }
   if (courierName) update.courier_name = `Shiprocket (${courierName})`;
 
-  await admin.from("orders").update(update).eq("id", order.id);
+  const { error } = await admin.from("orders").update(update).eq("id", order.id);
+  if (error) {
+    console.error("Courier webhook: order update failed:", error);
+    return Response.json({ success: false }, { status: 500, headers: corsHeaders });
+  }
 
   return Response.json({ success: true }, { headers: corsHeaders });
 }

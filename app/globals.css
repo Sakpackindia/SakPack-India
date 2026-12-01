@@ -12,6 +12,29 @@
   }
 }
 
+/* A thin scrollbar without arrow buttons, for scrolling areas inside cards. */
+.scroll-slim::-webkit-scrollbar {
+  width: 5px;
+}
+/* Overrides the page scrollbar's dark track. */
+.scroll-slim::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scroll-slim::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgb(202 161 75 / 0.4);
+}
+.scroll-slim:hover::-webkit-scrollbar-thumb {
+  background: rgb(202 161 75 / 0.7);
+}
+/* Firefox. Kept separate: these properties would switch off the rules above in Chrome. */
+@supports not selector(::-webkit-scrollbar) {
+  .scroll-slim {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(202 161 75 / 0.5) transparent;
+  }
+}
+
 @layer components {
   .eyebrow {
     @apply inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.28em] text-gold-600;

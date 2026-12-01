@@ -3,6 +3,7 @@ import { XCircle } from "lucide-react";
 import SiteHeader from "@/components/SiteHeader";
 import Footer from "@/components/Footer";
 import { createClient } from "@/lib/supabase/server";
+import { codAmountDue } from "@/lib/constants";
 import OrderConfirmation from "../_components/OrderConfirmation";
 import ClearCartOnSuccess from "../_components/ClearCartOnSuccess";
 
@@ -19,14 +20,16 @@ export default async function CheckoutCompletePage({ searchParams }) {
   if (user && orderNumber) {
     const { data } = await supabase
       .from("orders")
-      .select("order_number, payment_status, payu_payment_id")
+      .select("*")
       .eq("order_number", orderNumber)
       .eq("user_id", user.id)
       .maybeSingle();
     order = data;
   }
 
-  const isPaid = order?.payment_status === "paid";
+  // "partially_paid" means the online advance of a partial order came through.
+  const isPaid = ["paid", "partially_paid"].includes(order?.payment_status);
+  const isPartial = order?.payment_method === "PARTIAL";
 
   return (
     <>
@@ -37,7 +40,12 @@ export default async function CheckoutCompletePage({ searchParams }) {
           {isPaid ? (
             <>
               <ClearCartOnSuccess />
-              <OrderConfirmation orderNumber={order.order_number} paymentId={order.payu_payment_id} />
+              <OrderConfirmation
+                orderNumber={order.order_number}
+                paymentId={order.payu_payment_id}
+                advancePaid={isPartial ? Number(order.advance_amount) : 0}
+                balanceDue={isPartial ? codAmountDue(order) : 0}
+              />
             </>
           ) : (
             <div className="relative mx-auto max-w-2xl overflow-hidden rounded-3xl border border-red-400/30 bg-white p-5 sm:p-8 text-center shadow-[0_20px_50px_rgba(0,0,0,0.06)]">

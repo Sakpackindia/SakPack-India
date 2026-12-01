@@ -6,6 +6,9 @@ import { updateOrderStatus, updatePaymentStatus } from "@/actions/admin/orders";
 
 const ORDER_STATUSES = ["pending", "processing", "shipped", "delivered", "cancelled"];
 const PAYMENT_STATUSES = ["pending", "paid", "failed", "refunded"];
+// "paid" on a partial order means the balance was collected too. "pending" and
+// "failed" are left out: they would hide an order whose advance has arrived.
+const PARTIAL_PAYMENT_STATUSES = ["partially_paid", "paid", "refunded"];
 
 const STATUS_STYLES = {
   pending: "text-ink/70",
@@ -14,6 +17,7 @@ const STATUS_STYLES = {
   delivered: "text-green-600",
   cancelled: "text-red-600",
   paid: "text-green-600",
+  partially_paid: "text-gold-600",
   failed: "text-red-600",
   refunded: "text-blue-600",
 };
@@ -25,6 +29,7 @@ const labelClass = "mb-1.5 block text-xs sm:text-sm font-extrabold uppercase tra
 export default function OrderStatusManager({ order }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const paymentStatuses = order.payment_method === "PARTIAL" ? PARTIAL_PAYMENT_STATUSES : PAYMENT_STATUSES;
 
   const handleOrderStatus = (e) => {
     startTransition(async () => {
@@ -63,8 +68,8 @@ export default function OrderStatusManager({ order }) {
           disabled={pending}
           className={`${selectClass} ${STATUS_STYLES[order.payment_status] || ""}`}
         >
-          {PAYMENT_STATUSES.map((s) => (
-            <option key={s} value={s} className="bg-white capitalize text-ink">{s}</option>
+          {paymentStatuses.map((s) => (
+            <option key={s} value={s} className="bg-white capitalize text-ink">{s.replace("_", " ")}</option>
           ))}
         </select>
       </div>

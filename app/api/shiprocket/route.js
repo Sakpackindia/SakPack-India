@@ -145,7 +145,8 @@ async function loadOrderForShipping(orderId) {
   const { data: order } = await admin
     .from("orders")
     .select(
-      `id, order_number, user_id, total_amount, payment_method, tracking_number, shipment_status, shiprocket_order_id, shiprocket_shipment_id,
+      // "*" so this keeps working on a database without the advance_amount column.
+      `*,
        profiles ( email ),
        addresses ( full_name, phone, address_line_1, address_line_2, city, state, postal_code ),
        order_items ( id, variant_id, product_name, variant_name, quantity, line_total, product_variants ( weight_grams ) )`
@@ -164,6 +165,34 @@ function estimateWeightGrams(order) {
 }
 
 const SYNC_TIME_BUDGET_MS = 8000;
+// A customer opening "My Account" doesn't re-sync an order synced this recently.
+const CUSTOMER_SYNC_GAP_MS = 2 * 60 * 1000;
+
+async function syncOrders(admin, orders) {
+  const startedAt = Date.now();
+  let synced = 0;
+  let changed = 0;
+  let failed = 0;
+
+  for (const order of orders) {
+    // Stop early rather than run into the serverless time limit.
+    if (Date.now() - startedAt > SYNC_TIME_BUDGET_MS) break;
+    try {
+      const result = await syncOrderFromShiprocket(admin, order);
+      synced += 1;
+      if (result.changed) changed += 1;
+    } catch (err) {
+      console.warn(`Shiprocket sync failed for order ${order.id}:`, err.message);
+      failed += 1;
+      // Send it to the back of the queue so it can't block the others.
+      await admin.from("orders").update({ updated_at: new Date().toISOString() }).eq("id", order.id);
+    }
+    // Shiprocket rate-limits its API.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+
+  return { synced, changed, failed, remaining: orders.length - synced - failed };
+}
 
 export async function POST(request) {
   const { action, payload } = (await request.json()) || {};
@@ -197,6 +226,34 @@ export async function POST(request) {
         };
         return Response.json({ success: true, data: mockData, isMock: true });
       }
+    }
+
+    // Run when a customer opens their order list. Only ever touches the signed-in
+    // customer's own orders, and returns nothing but how many changed.
+    if (action === "sync_mine") {
+      const supabase = await createClient();
+      const {
+        data: { user: customer },
+      } = await supabase.auth.getUser();
+      if (!customer) return Response.json({ success: false, error: "Unauthorized" }, { status: 401 });
+
+      const admin = createAdminClient();
+      const { data: orders, error } = await admin
+        .from("orders")
+        .select(SYNC_COLUMNS)
+        .eq("user_id", customer.id)
+        .not("shiprocket_order_id", "is", null)
+        .not("order_status", "in", "(delivered,cancelled)")
+        .lt("updated_at", new Date(Date.now() - CUSTOMER_SYNC_GAP_MS).toISOString())
+        .order("updated_at", { ascending: true })
+        .limit(10);
+      if (error) {
+        console.error("Shiprocket sync: loading customer orders failed:", error);
+        return Response.json({ success: false, error: "Could not load orders." }, { status: 500 });
+      }
+
+      const { changed } = await syncOrders(admin, orders);
+      return Response.json({ success: true, changed });
     }
 
     const { user, isAdmin } = await getAuth();
@@ -234,6 +291,9 @@ export async function POST(request) {
         return Response.json({ success: false, error: "This order is already booked with a courier." }, { status: 400 });
       }
       if (!order.addresses) return Response.json({ success: false, error: "Order has no shipping address." }, { status: 400 });
+      if (order.payment_method !== "COD" && !["paid", "partially_paid"].includes(order.payment_status)) {
+        return Response.json({ success: false, error: "The online payment for this order has not been received." }, { status: 400 });
+      }
 
       const weight = weightGrams || estimateWeightGrams(order);
       const result = await createShipment({
@@ -334,11 +394,12 @@ export async function POST(request) {
         return Response.json({ success: false, error: "This order hasn't shipped yet." }, { status: 404 });
       }
 
-      const { awbCode, status, scans } = await syncOrderFromShiprocket(admin, order);
+      const { changed, awbCode, status, scans } = await syncOrderFromShiprocket(admin, order);
       const shownStatus = status || (awbCode ? null : "Awaiting courier assignment");
 
       return Response.json({
         success: true,
+        changed,
         tracking: { ShipmentData: [{ Shipment: { Status: { Status: shownStatus }, Scans: scans } }] },
       });
     }
@@ -362,29 +423,7 @@ export async function POST(request) {
         return Response.json({ success: false, error: "Could not load orders." }, { status: 500 });
       }
 
-      const startedAt = Date.now();
-      let synced = 0;
-      let changed = 0;
-      let failed = 0;
-
-      for (const order of orders) {
-        // Stop early rather than run into the serverless time limit.
-        if (Date.now() - startedAt > SYNC_TIME_BUDGET_MS) break;
-        try {
-          const result = await syncOrderFromShiprocket(admin, order);
-          synced += 1;
-          if (result.changed) changed += 1;
-        } catch (err) {
-          console.warn(`Shiprocket sync failed for order ${order.id}:`, err.message);
-          failed += 1;
-          // Send it to the back of the queue so it can't block the others.
-          await admin.from("orders").update({ updated_at: new Date().toISOString() }).eq("id", order.id);
-        }
-        // Shiprocket rate-limits its API.
-        await new Promise((resolve) => setTimeout(resolve, 300));
-      }
-
-      return Response.json({ success: true, synced, changed, failed, remaining: orders.length - synced - failed });
+      return Response.json({ success: true, ...(await syncOrders(admin, orders)) });
     }
 
     return Response.json({ success: false, error: "Invalid action type." }, { status: 400 });

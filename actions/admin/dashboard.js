@@ -2,14 +2,7 @@
 
 import { unstable_cache } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
-
-// A PayU order only counts as a real sale once the payment callback has
-// flipped it to "paid" — until then the customer may still be on PayU's
-// hosted payment page, or may have abandoned it. COD has no online-payment
-// step, so it's always real the moment it's placed.
-// (Kept as a local literal — this is duplicated from admin/orders.js since a
-// "use server" file may only export async functions.)
-const VISIBLE_ORDERS_FILTER = "payment_method.neq.PAYU,payment_status.eq.paid";
+import { VISIBLE_ORDERS_FILTER } from "@/lib/orderVisibility";
 
 const getDashboardStatsCached = unstable_cache(
   async () => {

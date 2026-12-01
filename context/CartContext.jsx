@@ -79,6 +79,13 @@ export function CartProvider({ children }) {
     setCart((prev) => prev.map((i) => (i.variantId === variantId ? { ...i, quantity } : i)));
   };
 
+  // Replaces out-of-date prices with the ones checkout reports from the server.
+  const updatePrices = (pricesByVariantId) => {
+    setCart((prev) =>
+      prev.map((i) => (i.variantId in pricesByVariantId ? { ...i, price: pricesByVariantId[i.variantId] } : i))
+    );
+  };
+
   const applyCouponCode = async (code) => {
     if (!code || !code.trim()) return { success: false, error: "Please enter a coupon code." };
     const cleanCode = code.trim().toUpperCase();
@@ -111,6 +118,7 @@ export function CartProvider({ children }) {
         addToCart,
         removeFromCart,
         updateQuantity,
+        updatePrices,
         clearCart,
         cartCount,
         cartSubtotal,

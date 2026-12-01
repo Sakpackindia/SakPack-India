@@ -14,6 +14,9 @@ export default function DeleteOrderButton({ order, redirectToList = false, class
     if (order.payment_status === "paid") {
       lines.push("This order is PAID. Its payment record will be removed and no refund is issued.");
     }
+    if (order.payment_status === "partially_paid") {
+      lines.push("An ADVANCE was paid online. Its payment record will be removed and no refund is issued.");
+    }
     if (order.tracking_number || order.shiprocket_order_id) {
       lines.push("The Shiprocket booking will NOT be cancelled.");
     }

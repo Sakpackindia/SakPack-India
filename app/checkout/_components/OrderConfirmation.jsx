@@ -4,7 +4,7 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { CheckCircle2 } from "lucide-react";
 
-export default function OrderConfirmation({ orderNumber, paymentId }) {
+export default function OrderConfirmation({ orderNumber, paymentId, advancePaid = 0, balanceDue = 0 }) {
   return (
     <motion.div
       initial={{ opacity: 0, scale: 0.95 }}
@@ -55,6 +55,19 @@ export default function OrderConfirmation({ orderNumber, paymentId }) {
           </span>
         )}
       </div>
+
+      {advancePaid > 0 && (
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-50 px-3 py-2.5">
+            <p className="text-xs font-black uppercase tracking-wider text-emerald-700">Advance paid</p>
+            <p className="text-lg font-black text-ink">₹{advancePaid.toLocaleString("en-IN")}</p>
+          </div>
+          <div className="rounded-2xl border border-gold-400/35 bg-gold-400/10 px-3 py-2.5">
+            <p className="text-xs font-black uppercase tracking-wider text-gold-700">Pay on delivery</p>
+            <p className="text-lg font-black text-ink">₹{balanceDue.toLocaleString("en-IN")}</p>
+          </div>
+        </div>
+      )}
 
       <p className="mt-3.5 text-base sm:text-lg text-ink/70 font-semibold max-w-sm mx-auto leading-relaxed">
         Order preparing for express dispatch. Live tracking updates sent via SMS &amp; WhatsApp.
