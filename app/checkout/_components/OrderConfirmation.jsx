@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { CheckCircle2 } from "lucide-react";
+import { Check, CheckCircle2 } from "lucide-react";
 
 export default function OrderConfirmation({ orderNumber, paymentId, advancePaid = 0, balanceDue = 0 }) {
   return (
@@ -78,7 +78,7 @@ export default function OrderConfirmation({ orderNumber, paymentId, advancePaid 
         <div className="grid grid-cols-3 gap-2 relative">
           <div className="flex flex-col items-center text-center">
             <div className="flex h-7 w-7 items-center justify-center rounded-full bg-gold-500 text-ink font-black text-xs sm:text-sm shadow-sm mb-1">
-              ✓
+              <Check className="h-4 w-4" strokeWidth={3} />
             </div>
             <span className="text-xs sm:text-sm font-extrabold text-ink">Order Placed</span>
             <span className="text-xs sm:text-sm text-emerald-600 font-bold">Confirmed</span>

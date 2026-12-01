@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { Banknote, CreditCard, Wallet } from "lucide-react";
+import { ArrowRight, Banknote, CircleCheck, CreditCard, Lock, ShieldCheck, Smartphone, Truck } from "lucide-react";
 import { splitVariantName } from "@/lib/variantDisplay";
 import { motion } from "framer-motion";
 import { useCart } from "@/context/CartContext";
@@ -22,7 +22,53 @@ const inputClass =
   "w-full rounded-2xl border border-gold-400/35 bg-white/95 px-4 sm:px-5 py-3.5 text-base sm:text-lg font-bold text-ink placeholder:text-ink/40 transition-all duration-300 focus:border-gold-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-gold-400/20 hover:border-gold-400/60 shadow-sm";
 const labelClass = "mb-1.5 block text-xs sm:text-sm font-extrabold uppercase tracking-wider text-ink/80";
 
-export default function CheckoutForm({ codEnabled, payuEnabled, partialEnabled, partialPercent, shipping, quantityDiscount, bundleSettings }) {
+// One selectable payment method. `children` shows only while it is selected.
+function PaymentOption({ selected, onSelect, icon: Icon, title, badge, badgeClass, description, amount, children }) {
+  return (
+    <label
+      className={`block cursor-pointer rounded-2xl border-2 p-4 transition-all duration-300 has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-gold-400/40 sm:p-5 ${
+        selected ? "border-gold-500 bg-gold-400/10 shadow-md" : "border-gold-400/25 bg-white hover:border-gold-400/60"
+      }`}
+    >
+      <input type="radio" name="pm" checked={selected} onChange={onSelect} className="sr-only" />
+      <div className="flex items-center gap-2.5 sm:gap-4">
+        <span
+          aria-hidden="true"
+          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
+            selected ? "border-gold-600 bg-gold-600" : "border-ink/30 bg-white"
+          }`}
+        >
+          <span className={`h-2 w-2 rounded-full bg-white transition-transform duration-300 ${selected ? "scale-100" : "scale-0"}`} />
+        </span>
+        <span
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl sm:h-12 sm:w-12 ${
+            selected ? "bg-ink text-gold-300" : "bg-ink/5 text-ink/50"
+          }`}
+        >
+          <Icon className="h-5 w-5" />
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+          <span className="font-display text-sm font-black uppercase leading-tight tracking-wide text-ink sm:text-base sm:tracking-wider">
+            {title}
+          </span>
+          {badge && (
+            <span className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${badgeClass}`}>
+              {badge}
+            </span>
+          )}
+        </div>
+        <div className="shrink-0 text-right">
+          <p className="font-display text-base font-black text-ink sm:text-xl">₹{amount.toLocaleString("en-IN")}</p>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-ink/45">Total</p>
+        </div>
+      </div>
+      <p className="mt-3 text-xs font-medium leading-relaxed text-ink/70 sm:text-sm">{description}</p>
+      {selected && children}
+    </label>
+  );
+}
+
+export default function CheckoutForm({ codEnabled, payuEnabled, codNeedsAdvance, partialPercent, shipping, quantityDiscount, bundleSettings }) {
   const { cart, cartSubtotal, cartCount, clearCart, updateQuantity, updatePrices, appliedCoupon, applyCouponCode, removeCoupon } = useCart();
   const { showToast } = useToast();
 
@@ -35,9 +81,10 @@ export default function CheckoutForm({ codEnabled, payuEnabled, partialEnabled, 
     state: "",
     postalCode: "",
   });
-  const [paymentMethod, setPaymentMethod] = useState(
-    codEnabled ? "COD" : payuEnabled ? "PAYU" : partialEnabled ? "PARTIAL" : null
-  );
+  // Cash on Delivery with an advance is sent to the server as "PARTIAL".
+  const codMethod = codNeedsAdvance ? "PARTIAL" : "COD";
+  const [paymentMethod, setPaymentMethod] = useState(codEnabled ? codMethod : payuEnabled ? "PAYU" : null);
+  const codSelected = paymentMethod === codMethod;
   const [submitting, setSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState(null);
   const [couponInput, setCouponInput] = useState("");
@@ -51,9 +98,10 @@ export default function CheckoutForm({ codEnabled, payuEnabled, partialEnabled, 
   const qtyDiscount = calculateQuantityDiscount(nonBundleQty, quantityDiscount);
   const bundleDiscount = calculateBundleDiscount(cart, bundleSettings);
   const total = Math.max(0, cartSubtotal + shippingCost + codCost - couponDiscount - qtyDiscount - bundleDiscount);
-  // What the partial option would charge, shown even before it is selected.
-  const partialTotal = total - codCost + shipping.cod_charge;
-  const advance = calculateAdvanceAmount(partialTotal, partialPercent);
+  // What the order would cost as COD, shown on that card even before it is selected.
+  const codTotal = total - codCost + shipping.cod_charge;
+  const advance = calculateAdvanceAmount(codTotal, partialPercent);
+  const onlineTotal = codTotal - shipping.cod_charge;
 
   const handleApplyCoupon = async () => {
     if (!couponInput) return;
@@ -283,133 +331,61 @@ export default function CheckoutForm({ codEnabled, payuEnabled, partialEnabled, 
                 </h2>
               </div>
               <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-gold-700 uppercase tracking-wider bg-gold-400/15 border border-gold-400/35 px-3 py-1 rounded-full shadow-xs">
-                🔒 100% Encrypted
+                <Lock className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} /> 100% Encrypted
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-3">
               {codEnabled && (
-                <label
-                  className={`group relative flex cursor-pointer items-start gap-3.5 rounded-2xl border p-4 sm:p-5 transition-all duration-300 ${
-                    paymentMethod === "COD"
-                      ? "border-gold-500 bg-gold-400/15 shadow-md ring-2 ring-gold-400/30"
-                      : "border-gold-400/30 bg-ivory/40 hover:border-gold-400/60"
-                  }`}
+                <PaymentOption
+                  selected={codSelected}
+                  onSelect={() => setPaymentMethod(codMethod)}
+                  icon={Banknote}
+                  title="Cash on Delivery"
+                  badge={shipping.cod_charge > 0 ? `+₹${shipping.cod_charge} COD Fee` : null}
+                  badgeClass="border-amber-400/40 bg-amber-400/20 text-amber-800"
+                  amount={codTotal}
+                  description={
+                    codNeedsAdvance
+                      ? `Pay ${partialPercent}% online to confirm your order, and the rest in cash on delivery.`
+                      : "Pay in cash when your order is delivered."
+                  }
                 >
-                  <input
-                    type="radio"
-                    name="pm"
-                    checked={paymentMethod === "COD"}
-                    onChange={() => setPaymentMethod("COD")}
-                    className="sr-only"
-                  />
-
-                  <div className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-300 ${
-                    paymentMethod === "COD" ? "border-gold-600 bg-gold-600 shadow-sm" : "border-ink/30 bg-white"
-                  }`}>
-                    <div className={`h-2 w-2 rounded-full bg-white transition-transform duration-300 ${paymentMethod === "COD" ? "scale-100" : "scale-0"}`} />
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
-                      <div className="flex items-center gap-2">
-                        <Banknote className={`h-5 w-5 shrink-0 ${paymentMethod === "COD" ? "text-gold-700" : "text-ink/60"}`} />
-                        <span className="font-display text-base font-black uppercase tracking-wider text-ink">Cash on Delivery</span>
+                  {codNeedsAdvance && (
+                    <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-3">
+                      <div className="self-stretch rounded-xl bg-ink px-3 py-3 text-ivory sm:px-4">
+                        <p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-ivory/70 sm:text-xs">
+                          <Smartphone className="h-3.5 w-3.5 shrink-0" /> Pay now
+                        </p>
+                        <p className="mt-1 text-xl font-black sm:text-2xl">₹{advance.toLocaleString("en-IN")}</p>
+                        <p className="text-[10px] font-bold text-ivory/60 sm:text-xs">Online</p>
                       </div>
-                      <span className="self-start sm:self-auto text-[11px] font-black uppercase tracking-wider text-amber-800 bg-amber-400/20 border border-amber-400/40 px-2.5 py-0.5 rounded-full shrink-0">
-                        +₹{shipping.cod_charge} COD Fee
-                      </span>
+                      <ArrowRight className="h-4 w-4 text-gold-600 sm:h-5 sm:w-5" />
+                      <div className="self-stretch rounded-xl border border-gold-400/40 bg-white px-3 py-3 sm:px-4">
+                        <p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-ink/50 sm:text-xs">
+                          <Truck className="h-3.5 w-3.5 shrink-0 text-gold-600" /> On delivery
+                        </p>
+                        <p className="mt-1 text-xl font-black text-ink sm:text-2xl">₹{(codTotal - advance).toLocaleString("en-IN")}</p>
+                        <p className="text-[10px] font-bold text-ink/45 sm:text-xs">Cash</p>
+                      </div>
                     </div>
-                    <p className="mt-2 text-xs sm:text-sm text-ink/75 font-medium leading-relaxed">
-                      Pay cash upon delivery. Nominal ₹{shipping.cod_charge} COD handling &amp; verification fee applies.
-                    </p>
-                  </div>
-                </label>
+                  )}
+                </PaymentOption>
               )}
 
               {payuEnabled && (
-                <label
-                  className={`group relative flex cursor-pointer items-start gap-3.5 rounded-2xl border p-4 sm:p-5 transition-all duration-300 ${
-                    paymentMethod === "PAYU"
-                      ? "border-gold-500 bg-gold-400/15 shadow-md ring-2 ring-gold-400/30"
-                      : "border-gold-400/30 bg-ivory/40 hover:border-gold-400/60"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="pm"
-                    checked={paymentMethod === "PAYU"}
-                    onChange={() => setPaymentMethod("PAYU")}
-                    className="sr-only"
-                  />
-
-                  <div className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-300 ${
-                    paymentMethod === "PAYU" ? "border-gold-600 bg-gold-600 shadow-sm" : "border-ink/30 bg-white"
-                  }`}>
-                    <div className={`h-2 w-2 rounded-full bg-white transition-transform duration-300 ${paymentMethod === "PAYU" ? "scale-100" : "scale-0"}`} />
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
-                      <div className="flex items-center gap-2">
-                        <CreditCard className={`h-5 w-5 shrink-0 ${paymentMethod === "PAYU" ? "text-gold-700" : "text-ink/60"}`} />
-                        <span className="font-display text-base font-black uppercase tracking-wider text-ink">Pay Online</span>
-                      </div>
-                      <span className="self-start sm:self-auto text-[11px] font-black uppercase tracking-wider text-emerald-800 bg-emerald-400/20 border border-emerald-400/40 px-2.5 py-0.5 rounded-full shrink-0">
-                        Fastest
-                      </span>
-                    </div>
-                    <p className="mt-2 text-xs sm:text-sm text-ink/75 font-medium leading-relaxed">
-                      Instant &amp; secure payment via UPI (GPay, PhonePe, Paytm), Cards &amp; Netbanking.
-                    </p>
-                  </div>
-                </label>
-              )}
-
-              {partialEnabled && (
-                <label
-                  className={`group relative flex cursor-pointer items-start gap-3.5 rounded-2xl border p-4 sm:col-span-2 sm:p-5 transition-all duration-300 ${
-                    paymentMethod === "PARTIAL"
-                      ? "border-gold-500 bg-gold-400/15 shadow-md ring-2 ring-gold-400/30"
-                      : "border-gold-400/30 bg-ivory/40 hover:border-gold-400/60"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="pm"
-                    checked={paymentMethod === "PARTIAL"}
-                    onChange={() => setPaymentMethod("PARTIAL")}
-                    className="sr-only"
-                  />
-
-                  <div className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-300 ${
-                    paymentMethod === "PARTIAL" ? "border-gold-600 bg-gold-600 shadow-sm" : "border-ink/30 bg-white"
-                  }`}>
-                    <div className={`h-2 w-2 rounded-full bg-white transition-transform duration-300 ${paymentMethod === "PARTIAL" ? "scale-100" : "scale-0"}`} />
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
-                      <div className="flex items-center gap-2">
-                        <Wallet className={`h-5 w-5 shrink-0 ${paymentMethod === "PARTIAL" ? "text-gold-700" : "text-ink/60"}`} />
-                        <span className="font-display text-base font-black uppercase tracking-wider text-ink">
-                          Pay {partialPercent}% Now
-                        </span>
-                      </div>
-                      {shipping.cod_charge > 0 && (
-                        <span className="self-start sm:self-auto text-[11px] font-black uppercase tracking-wider text-amber-800 bg-amber-400/20 border border-amber-400/40 px-2.5 py-0.5 rounded-full shrink-0">
-                          +₹{shipping.cod_charge} COD Fee
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-2 text-xs sm:text-sm text-ink/75 font-medium leading-relaxed">
-                      Pay ₹{advance.toLocaleString("en-IN")} online now and ₹{(partialTotal - advance).toLocaleString("en-IN")} in cash when your order is delivered.
-                    </p>
-                  </div>
-                </label>
+                <PaymentOption
+                  selected={paymentMethod === "PAYU"}
+                  onSelect={() => setPaymentMethod("PAYU")}
+                  icon={CreditCard}
+                  title="Pay Online"
+                  badge="Fastest"
+                  badgeClass="border-emerald-400/40 bg-emerald-400/20 text-emerald-800"
+                  amount={onlineTotal}
+                  description="UPI (GPay, PhonePe, Paytm), Cards & Netbanking."
+                />
               )}
             </div>
-
 
             <motion.button
               whileHover={{ scale: 1.02 }}
@@ -537,7 +513,9 @@ export default function CheckoutForm({ codEnabled, payuEnabled, partialEnabled, 
 
           {appliedCoupon ? (
             <div className="flex items-center justify-between rounded-2xl border border-emerald-500/30 bg-emerald-50 px-4 py-2.5 shadow-sm text-sm sm:text-base font-extrabold text-emerald-700">
-              <span>✓ Coupon {appliedCoupon.code} Applied</span>
+              <span className="flex items-center gap-1.5">
+                <CircleCheck className="h-4 w-4 shrink-0" /> Coupon {appliedCoupon.code} Applied
+              </span>
               <button
                 type="button"
                 onClick={removeCoupon}
@@ -573,10 +551,10 @@ export default function CheckoutForm({ codEnabled, payuEnabled, partialEnabled, 
             </div>
             <ul className="space-y-1.5 text-xs sm:text-sm font-semibold text-ink/75">
               <li className="flex items-center gap-2">
-                <span className="text-gold-600 font-extrabold">✓</span> Express 5-7 Day All-India Delivery
+                <Truck className="h-4 w-4 shrink-0 text-gold-600" /> Express 5-7 Day All-India Delivery
               </li>
               <li className="flex items-center gap-2">
-                <span className="text-gold-600 font-extrabold">✓</span> 100% Quality &amp; Fit Guarantee
+                <ShieldCheck className="h-4 w-4 shrink-0 text-gold-600" /> 100% Quality &amp; Fit Guarantee
               </li>
             </ul>
           </div>

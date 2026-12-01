@@ -33,7 +33,7 @@ const SELECTS = [
       ["has_awb", "AWB assigned"],
     ],
   },
-  { key: "payment", label: "Payment method", options: [["all", "All"], ["COD", "COD"], ["PAYU", "Online"], ["PARTIAL", "Partial"]] },
+  { key: "payment", label: "Payment method", options: [["all", "All"], ["COD", "COD"], ["PAYU", "Online"], ["PARTIAL", "COD + Advance"]] },
   {
     key: "paymentStatus",
     label: "Payment status",
@@ -72,7 +72,7 @@ const customerLine = (o) =>
   [o.addresses?.phone || o.profiles?.phone, [o.addresses?.city, o.addresses?.postal_code].filter(Boolean).join(" ")]
     .filter(Boolean)
     .join(" · ");
-const METHOD_NAMES = { COD: "COD", PAYU: "Online", PARTIAL: "Partial" };
+const METHOD_NAMES = { COD: "COD", PAYU: "Online", PARTIAL: "COD + Advance" };
 const paymentLabel = (o) => {
   const label = `${METHOD_NAMES[o.payment_method] || o.payment_method} · ${o.payment_status.replace("_", " ")}`;
   const due = o.payment_method === "PARTIAL" ? codAmountDue(o) : 0;

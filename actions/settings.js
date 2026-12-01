@@ -22,12 +22,12 @@ const DEFAULT_SETTINGS = {
   partial_payment_enabled: {
     value: "false",
     category: "payment",
-    description: "Let customers pay a part online and the rest on delivery (needs Online Payment on)",
+    description: "Ask for an online advance on Cash on Delivery orders (needs Online Payment on)",
   },
   partial_payment_percent: {
     value: String(DEFAULT_PARTIAL_PERCENT),
     category: "payment",
-    description: "Partial Payment — advance % paid online (1 to 99)",
+    description: "COD advance % paid online (1 to 99)",
   },
 
   home_hero_badge_text: { value: "LOVED BY 10,000+ WOMEN", category: "home_hero", description: "Hero — badge text above the title" },

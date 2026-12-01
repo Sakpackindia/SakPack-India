@@ -36,7 +36,7 @@ export default async function CheckoutPage() {
           <CheckoutForm
             codEnabled={codEnabled}
             payuEnabled={payuConfigured && onlinePaymentEnabled}
-            partialEnabled={payuConfigured && onlinePaymentEnabled && partialEnabled}
+            codNeedsAdvance={payuConfigured && onlinePaymentEnabled && partialEnabled}
             partialPercent={partialPercent}
             shipping={shipping}
             quantityDiscount={quantityDiscount}

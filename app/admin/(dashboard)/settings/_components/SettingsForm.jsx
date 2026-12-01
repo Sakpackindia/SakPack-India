@@ -41,11 +41,11 @@ const FIELDS = {
 };
 
 const PAYMENT_METHODS = [
-  { key: "cod_enabled", title: "Cash on Delivery", text: "Customer pays the full amount when the parcel arrives.", icon: Banknote },
+  { key: "cod_enabled", title: "Cash on Delivery", text: "Customer pays in cash when the parcel arrives.", icon: Banknote },
   { key: "online_payment_enabled", title: "Online Payment (PayU)", text: "UPI, cards and netbanking. Paid in full at checkout.", icon: CreditCard },
-  { key: "partial_payment_enabled", title: "Partial Payment", text: "A part is paid online, the rest in cash on delivery.", icon: Wallet },
 ];
 
+const ADVANCE_KEY = "partial_payment_enabled";
 const PERCENT_KEY = "partial_payment_percent";
 const PERCENT_CHOICES = [10, 20, 30, 50];
 const EXAMPLE_TOTAL = 1000;
@@ -171,17 +171,32 @@ function PaymentSection({ settings, onChange }) {
               <Switch on={on} label={title} onChange={(value) => onChange(key, value)} />
             </div>
 
-            {key === "partial_payment_enabled" && on && (
-              <>
-                {!isOn("online_payment_enabled") && (
-                  <div className="mt-4">
-                    <Warning>Turn on Online Payment too, otherwise customers won't see this option.</Warning>
+            {key === "cod_enabled" && on && settings[ADVANCE_KEY] && (
+              <div className="mt-4 border-t border-emerald-400/30 pt-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h4 className="text-sm font-bold text-ink">Take an advance on COD orders</h4>
+                    <p className="mt-0.5 text-sm font-semibold text-ink/55">
+                      {isOn(ADVANCE_KEY)
+                        ? "Customers pay a part online to confirm, and the rest in cash on delivery."
+                        : "Off: customers pay the full amount on delivery."}
+                    </p>
                   </div>
+                  <Switch on={isOn(ADVANCE_KEY)} label="Take an advance on COD orders" onChange={(value) => onChange(ADVANCE_KEY, value)} />
+                </div>
+                {isOn(ADVANCE_KEY) && (
+                  <>
+                    {!isOn("online_payment_enabled") && (
+                      <div className="mt-4">
+                        <Warning>Online Payment is off, so COD orders will be accepted without any advance.</Warning>
+                      </div>
+                    )}
+                    {settings[PERCENT_KEY] && (
+                      <PartialPercent value={settings[PERCENT_KEY].value} onChange={(value) => onChange(PERCENT_KEY, value)} />
+                    )}
+                  </>
                 )}
-                {settings[PERCENT_KEY] && (
-                  <PartialPercent value={settings[PERCENT_KEY].value} onChange={(value) => onChange(PERCENT_KEY, value)} />
-                )}
-              </>
+              </div>
             )}
           </div>
         );

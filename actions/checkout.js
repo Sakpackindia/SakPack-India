@@ -41,16 +41,22 @@ function validateAddress(input) {
 }
 
 // Why the chosen method can't be used right now, or null if it can.
+//
+// "COD" and "PARTIAL" are both Cash on Delivery: when the admin asks for an
+// advance (and it can be collected online) COD orders must be PARTIAL, otherwise
+// they must be plain COD. The server decides, so the advance can't be skipped.
 async function paymentMethodProblem(method) {
   if (!PAYMENT_METHODS.includes(method)) return "Please choose a payment method.";
-  if (method === "COD") {
-    return (await isCodEnabled()) ? null : "Cash on Delivery is currently unavailable. Please pay online instead.";
+  const onlineAvailable = isPayuConfigured() && (await isOnlinePaymentEnabled());
+
+  if (method === "PAYU") {
+    return onlineAvailable ? null : "Online payment is currently unavailable. Please choose Cash on Delivery.";
   }
-  if (!isPayuConfigured() || !(await isOnlinePaymentEnabled())) {
-    return "Online payment is currently unavailable. Please choose Cash on Delivery.";
-  }
-  if (method === "PARTIAL" && !(await isPartialPaymentEnabled())) {
-    return "Partial payment is currently unavailable. Please choose another method.";
+  if (!(await isCodEnabled())) return "Cash on Delivery is currently unavailable. Please pay online instead.";
+
+  const needsAdvance = onlineAvailable && (await isPartialPaymentEnabled());
+  if (needsAdvance !== (method === "PARTIAL")) {
+    return "Cash on Delivery terms have just changed. Please refresh the page and place the order again.";
   }
   return null;
 }

@@ -4,7 +4,7 @@ import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, Minus, Plus, Trash2, ShoppingBag, Truck, Sparkles, Lock, ArrowRight, Tag, Check, ShieldCheck } from "lucide-react";
+import { X, Minus, Plus, Trash2, ShoppingBag, Truck, Sparkles, Lock, ArrowRight, Tag, Check, ShieldCheck, PartyPopper } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import HangerGlyph from "@/components/HangerGlyph";
 import { calculateQuantityDiscount, calculateBundleDiscount, nonBundleCartQuantity } from "@/lib/constants";
@@ -145,9 +145,13 @@ export default function CartDrawer({ quantityDiscount, bundleSettings }) {
               <div className="relative z-10 border-b border-gold-400/20 bg-gradient-to-r from-gold-50 via-white to-gold-50 px-4 sm:px-6 py-3.5 shadow-sm">
                 <div className="flex items-center justify-between text-sm sm:text-base font-extrabold text-ink gap-2">
                   <span className="flex items-center gap-1.5 text-gold-700 leading-tight">
-                    <Truck className="h-4 w-4 shrink-0 text-gold-600" />
+                    {freeShippingProgress >= 100 ? (
+                      <PartyPopper className="h-4 w-4 shrink-0 text-gold-600" />
+                    ) : (
+                      <Truck className="h-4 w-4 shrink-0 text-gold-600" />
+                    )}
                     {freeShippingProgress >= 100
-                      ? "🎉 You've unlocked FREE Express Shipping!"
+                      ? "You've unlocked FREE Express Shipping!"
                       : `Add ₹${amountLeftForFreeShipping.toLocaleString("en-IN")} more for FREE Shipping`}
                   </span>
                   <span className="font-mono text-sm sm:text-base font-bold text-gold-700 shrink-0">{Math.round(freeShippingProgress)}%</span>
