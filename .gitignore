@@ -9,3 +9,7 @@ npm-debug.log*
 *.pem
 
 *.env
+
+# every env file stays out of git
+.env*
+*.env

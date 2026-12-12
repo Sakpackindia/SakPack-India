@@ -6,6 +6,7 @@ import Image from "next/image";
 import { AnimatePresence, motion } from "framer-motion";
 import { ZoomIn, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Play } from "lucide-react";
 import HangerGlyph from "@/components/HangerGlyph";
+import imageLoader from "@/lib/imageLoader";
 import { useProductVariant } from "./ProductVariantContext";
 
 export default function ProductGallery({ images, name, featuredImage, videoUrl }) {
@@ -135,6 +136,8 @@ export default function ProductGallery({ images, name, featuredImage, videoUrl }
                 <video
                   src={activeItem.video_url}
                   controls
+                  preload="none"
+                  poster={featuredImage ? imageLoader({ src: featuredImage, width: 1200 }) : undefined}
                   playsInline
                   className="h-full w-full rounded-[2rem] object-contain bg-black p-3 sm:p-5"
                 />

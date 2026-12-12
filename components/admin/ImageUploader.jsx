@@ -1,9 +1,9 @@
 "use client";
 
 import { useRef } from "react";
-import { CldUploadWidget } from "next-cloudinary";
 import Image from "next/image";
 import { ImagePlus, Star, X } from "lucide-react";
+import { IMAGE_ACCEPT, useImageUpload } from "@/components/admin/useImageUpload";
 
 /**
  * `value` is either a single URL string (multiple=false) or an array of URL
@@ -23,34 +23,16 @@ export default function ImageUploader({
 }) {
   const urls = multiple ? value || [] : value ? [value] : [];
 
-  const restoreBodyScroll = () => {
-    if (typeof document !== "undefined") {
-      document.body.style.overflow = "";
-      document.body.style.pointerEvents = "";
-      // Also ensure any lingering modal wrappers are unlocked
-      const htmlEl = document.documentElement;
-      if (htmlEl) {
-        htmlEl.style.overflow = "";
-      }
-    }
-  };
-
-  // The Cloudinary widget instance is created once and keeps whichever
-  // onSuccess closure was passed in at that time, so reading `value`
-  // directly inside handleSuccess would silently drop every image after
-  // the first. A ref that's updated every render always holds the latest
-  // array, regardless of which render's closure actually fires.
+  // Uploads finish one at a time, after several renders, so appending has to
+  // read the latest array from a ref and not from the render that started it.
   const valueRef = useRef(value);
   valueRef.current = value;
 
-  const handleSuccess = (result) => {
-    restoreBodyScroll();
-    const url = result?.info?.secure_url;
-    if (!url) return;
+  const inputRef = useRef(null);
+  const { upload, overlay, error, note } = useImageUpload();
+
+  const addUrl = (url) => {
     if (multiple) {
-      // Mutate the ref synchronously too, so a second file finishing before
-      // this render's state update lands still appends onto the first
-      // instead of overwriting it.
       const next = [...(valueRef.current || []), url];
       valueRef.current = next;
       onChange(next);
@@ -58,6 +40,8 @@ export default function ImageUploader({
       onChange(url);
     }
   };
+
+  const pick = (files) => upload(multiple ? files : Array.from(files).slice(0, 1), folder, addUrl);
 
   const removeAt = (idx) => {
     if (multiple) onChange((value || []).filter((_, i) => i !== idx));
@@ -103,34 +87,37 @@ export default function ImageUploader({
         ))}
 
         {(multiple || urls.length === 0) && (
-          <CldUploadWidget
-            signatureEndpoint="/api/cloudinary/sign"
-            options={{
-              folder,
-              multiple,
-              sources: ["local", "url", "camera"],
-              // Cloudinary resizes/compresses the file once, at upload time,
-              // before storing it — caps storage/bandwidth without touching
-              // how images are delivered (next/image's optimizer still
-              // handles per-device sizing and format negotiation as before).
-              transformation: "w_2000,h_2000,c_limit,q_auto",
-            }}
-            onSuccess={handleSuccess}
-            onClose={restoreBodyScroll}
-          >
-            {({ open }) => (
-              <button
-                type="button"
-                onClick={() => open()}
-                className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-ink/15 text-ink/40 transition-colors hover:border-gold-400/50 hover:text-gold-600 ${previewClassName}`}
-              >
-                <ImagePlus className="h-5 w-5" />
-                <span className="text-base">Upload</span>
-              </button>
-            )}
-          </CldUploadWidget>
+          <>
+            <button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                pick(e.dataTransfer.files);
+              }}
+              className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-ink/15 text-ink/40 transition-colors hover:border-gold-400/50 hover:text-gold-600 ${previewClassName}`}
+            >
+              <ImagePlus className="h-5 w-5" />
+              <span className="text-base">Upload</span>
+            </button>
+            <input
+              ref={inputRef}
+              type="file"
+              accept={IMAGE_ACCEPT}
+              multiple={multiple}
+              className="hidden"
+              onChange={(e) => {
+                pick(Array.from(e.target.files));
+                e.target.value = ""; // lets the same file be picked again
+              }}
+            />
+          </>
         )}
       </div>
+      {error && <p className="mt-2 text-sm font-semibold text-red-500">{error}</p>}
+      {note && <p className="mt-2 text-sm text-ink/40">{note}</p>}
+      {overlay}
     </div>
   );
 }

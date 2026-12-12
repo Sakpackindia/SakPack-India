@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import imageLoader from "@/lib/imageLoader";
 import { usePathname, useRouter } from "next/navigation";
 import { Menu, X, ShoppingBag, User, Sparkles, ChevronDown, ChevronRight, LayoutDashboard, LogOut, LogIn, Search, Heart } from "lucide-react";
 import { useCart } from "@/context/CartContext";
@@ -160,7 +161,7 @@ export default function Header({ categories = [], announcement, isLoggedIn = fal
                                   {/* Category Icon / Thumbnail Avatar */}
                                   <div className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-gold-400/35 bg-gold-400/10 text-gold-700 shadow-xs transition-all duration-300 group-hover/item:border-gold-500 group-hover/item:scale-105 group-hover/item:bg-gold-400/25">
                                     {cat.image_url ? (
-                                      <img src={cat.image_url} alt={cat.name} className="h-full w-full object-cover" />
+                                      <img src={imageLoader({ src: cat.image_url, width: 128 })} loading="lazy" alt={cat.name} className="h-full w-full object-cover" />
                                     ) : (
                                       <HangerGlyph className="h-5 w-5 text-gold-700" />
                                     )}
@@ -399,7 +400,7 @@ export default function Header({ categories = [], announcement, isLoggedIn = fal
                         <div className="flex items-center gap-3 min-w-0">
                           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-gold-400/35 bg-gold-400/15 text-gold-300 overflow-hidden shadow-xs">
                             {cat.image_url ? (
-                              <img src={cat.image_url} alt={cat.name} className="h-full w-full rounded-xl object-cover" />
+                              <img src={imageLoader({ src: cat.image_url, width: 128 })} loading="lazy" alt={cat.name} className="h-full w-full rounded-xl object-cover" />
                             ) : (
                               <HangerGlyph className="h-4.5 w-4.5" />
                             )}
