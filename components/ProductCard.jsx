@@ -33,7 +33,9 @@ export default function ProductCard({ product }) {
       ? Math.round(((product.oldPrice - product.price) / product.oldPrice) * 100)
       : null;
 
-  const reviewCount = product.reviewCount || 245;
+  // Stars appear only for real, approved reviews.
+  const reviewCount = Number(product.reviewCount) || 0;
+  const stars = Math.round(Number(product.rating) || 0);
 
   return (
     <motion.div
@@ -96,17 +98,20 @@ export default function ProductCard({ product }) {
             {product.name}
           </h3>
 
-          {/* 5 Stars Rating & Count */}
-          <div className="mt-1 flex items-center gap-1 text-xs">
-            <div className="flex items-center text-amber-500">
-              <Star className="h-2.5 w-2.5 sm:h-3 sm:w-3 fill-amber-400 text-amber-400" />
-              <Star className="h-2.5 w-2.5 sm:h-3 sm:w-3 fill-amber-400 text-amber-400" />
-              <Star className="h-2.5 w-2.5 sm:h-3 sm:w-3 fill-amber-400 text-amber-400" />
-              <Star className="h-2.5 w-2.5 sm:h-3 sm:w-3 fill-amber-400 text-amber-400" />
-              <Star className="h-2.5 w-2.5 sm:h-3 sm:w-3 fill-amber-400 text-amber-400" />
+          {/* Star Rating & Count */}
+          {reviewCount > 0 && stars > 0 && (
+            <div className="mt-1 flex items-center gap-1 text-xs">
+              <div className="flex items-center" aria-label={`${stars} out of 5 stars`}>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <Star
+                    key={n}
+                    className={`h-2.5 w-2.5 sm:h-3 sm:w-3 text-amber-400 ${n <= stars ? "fill-amber-400" : ""}`}
+                  />
+                ))}
+              </div>
+              <span className="text-ink/50 text-[10px] sm:text-[11px] font-semibold">({reviewCount})</span>
             </div>
-            <span className="text-ink/50 text-[10px] sm:text-[11px] font-semibold">({reviewCount})</span>
-          </div>
+          )}
 
           {/* Price & Discount Row */}
           <div className="mt-auto flex items-center gap-1.5 pt-1.5 flex-wrap">

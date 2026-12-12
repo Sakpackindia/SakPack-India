@@ -20,6 +20,7 @@ function matchesQuery(order, query) {
     order.order_number,
     order.profiles?.full_name,
     order.profiles?.email,
+    order.guest_email,
     order.addresses?.full_name,
     order.addresses?.city,
     order.addresses?.state,

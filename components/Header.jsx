@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import imageLoader from "@/lib/imageLoader";
+import imageLoader from "@/imageLoader";
 import { usePathname, useRouter } from "next/navigation";
 import { Menu, X, ShoppingBag, User, Sparkles, ChevronDown, ChevronRight, LayoutDashboard, LogOut, LogIn, Search, Heart } from "lucide-react";
 import { useCart } from "@/context/CartContext";

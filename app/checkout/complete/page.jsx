@@ -4,13 +4,15 @@ import SiteHeader from "@/components/SiteHeader";
 import Footer from "@/components/Footer";
 import { createClient } from "@/lib/supabase/server";
 import { codAmountDue } from "@/lib/constants";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { isGuestOrderToken } from "@/lib/guestOrder";
 import OrderConfirmation from "../_components/OrderConfirmation";
 import ClearCartOnSuccess from "../_components/ClearCartOnSuccess";
 
 export const metadata = { title: "Order Status" };
 
 export default async function CheckoutCompletePage({ searchParams }) {
-  const { order: orderNumber } = await searchParams;
+  const { order: orderNumber, t: token } = await searchParams;
   const supabase = await createClient();
   const {
     data: { user },
@@ -26,6 +28,16 @@ export default async function CheckoutCompletePage({ searchParams }) {
       .maybeSingle();
     order = data;
   }
+  if (!order && isGuestOrderToken(orderNumber, token)) {
+    const { data } = await createAdminClient()
+      .from("orders")
+      .select("*")
+      .eq("order_number", orderNumber)
+      .is("user_id", null)
+      .maybeSingle();
+    order = data;
+  }
+  const isGuest = !user;
 
   // "partially_paid" means the online advance of a partial order came through.
   const isPaid = ["paid", "partially_paid"].includes(order?.payment_status);
@@ -45,6 +57,7 @@ export default async function CheckoutCompletePage({ searchParams }) {
                 paymentId={order.payu_payment_id}
                 advancePaid={isPartial ? Number(order.advance_amount) : 0}
                 balanceDue={isPartial ? codAmountDue(order) : 0}
+                isGuest={!order.user_id}
               />
             </>
           ) : (
@@ -64,9 +77,11 @@ export default async function CheckoutCompletePage({ searchParams }) {
                 <Link href="/checkout" className="w-full sm:w-auto rounded-full bg-ink px-6 sm:px-7 py-3.5 text-xs sm:text-sm font-black uppercase tracking-wider text-gold-300 shadow-md hover:bg-gold-400 hover:text-ink transition-all whitespace-nowrap">
                   Try Again
                 </Link>
-                <Link href="/account" className="w-full sm:w-auto rounded-full border border-gold-400/40 bg-white px-6 sm:px-7 py-3.5 text-xs sm:text-sm font-black uppercase tracking-wider text-ink hover:border-gold-400 hover:bg-gold-400/10 transition-all whitespace-nowrap">
-                  View My Orders
-                </Link>
+                {!isGuest && (
+                  <Link href="/account" className="w-full sm:w-auto rounded-full border border-gold-400/40 bg-white px-6 sm:px-7 py-3.5 text-xs sm:text-sm font-black uppercase tracking-wider text-ink hover:border-gold-400 hover:bg-gold-400/10 transition-all whitespace-nowrap">
+                    View My Orders
+                  </Link>
+                )}
               </div>
             </div>
           )}

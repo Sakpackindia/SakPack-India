@@ -7,9 +7,10 @@ import { cookies } from "next/headers";
 import crypto from "crypto";
 import { sendBrevoEmail, otpEmailHtml, resetPasswordEmailHtml } from "@/lib/brevo";
 import { createAdminSessionToken, COOKIE_NAME as ADMIN_COOKIE_NAME, MAX_AGE_SECONDS as ADMIN_COOKIE_MAX_AGE } from "@/lib/adminSession";
+import { isIndianMobile } from "@/lib/phone";
 
 function safeRedirect(target) {
-  return target && target.startsWith("/") ? target : "/";
+  return target && /^\/(?![\/\\])/.test(target) ? target : "/";
 }
 
 function generateOtp() {
@@ -26,10 +27,29 @@ export async function login(_prevState, formData) {
   }
 
   const { error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) return { error: "Invalid email or password." };
+  if (error) return { error: await loginProblem(email) };
 
   revalidatePath("/", "layout");
   redirect(safeRedirect(formData.get("redirect_to")));
+}
+
+// Tells a new visitor to sign up, instead of leaving them guessing passwords.
+// Sign-up already says when an email is taken, so this reveals nothing more.
+async function loginProblem(email) {
+  const wrong = "Invalid email or password.";
+  try {
+    const { createAdminClient } = await import("@/lib/supabase/admin");
+    const { data, error } = await createAdminClient()
+      .from("profiles")
+      .select("id")
+      .eq("email", String(email).trim().toLowerCase())
+      .maybeSingle();
+    if (error || data) return wrong;
+    return "No account found with this email. Please create an account first.";
+  } catch (e) {
+    console.error("Login account check failed:", e);
+    return wrong;
+  }
 }
 
 export async function requestSignupOtp(_prevState, formData) {
@@ -43,6 +63,9 @@ export async function requestSignupOtp(_prevState, formData) {
   }
   if (password.length < 6) {
     return { error: "Password must be at least 6 characters." };
+  }
+  if (phone && !isIndianMobile(phone)) {
+    return { error: "Enter a valid 10-digit Indian phone number, or leave it blank." };
   }
 
   const { createAdminClient } = await import("@/lib/supabase/admin");
@@ -93,6 +116,9 @@ export async function registerDirect(_prevState, formData) {
   }
   if (password.length < 6) {
     return { error: "Password must be at least 6 characters." };
+  }
+  if (phone && !isIndianMobile(phone)) {
+    return { error: "Enter a valid 10-digit Indian phone number, or leave it blank." };
   }
 
   const { createAdminClient } = await import("@/lib/supabase/admin");

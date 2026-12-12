@@ -16,8 +16,39 @@ import { getQuantityDiscountSettings } from "@/actions/admin/quantityDiscount";
 import { getBundleSettings } from "@/actions/bundle";
 import { isPayuEnabled as isPayuConfigured, getPayuActionUrl, generatePayuHash } from "@/lib/payu";
 import { sendBrevoEmail, orderConfirmationEmailHtml } from "@/lib/brevo";
+import { cookies } from "next/headers";
+import { guestOrderToken, cookieWithOrder, GUEST_ORDERS_COOKIE, GUEST_ORDERS_COOKIE_OPTIONS } from "@/lib/guestOrder";
 
 const PAYMENT_METHODS = ["COD", "PAYU", "PARTIAL"];
+// Unpaid orders a guest can place per phone number or email in 24 hours.
+const GUEST_COD_LIMIT = 3;
+
+function validateEmail(input) {
+  const email = typeof input === "string" ? input.trim().toLowerCase() : "";
+  return email.length <= 254 && /^[^\s@|]+@[^\s@|]+\.[^\s@|]+$/.test(email) ? email : null;
+}
+
+// Plain COD costs a stranger nothing, so it is capped for guests. Returns why
+// this order can't be placed, or null.
+async function guestCodProblem(admin, email, phone) {
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const recent = () =>
+    admin
+      .from("orders")
+      .select("id, addresses!inner(phone)", { count: "exact", head: true })
+      .is("user_id", null)
+      .eq("payment_method", "COD")
+      .gte("created_at", since);
+  const results = await Promise.all([recent().eq("guest_email", email), recent().eq("addresses.phone", phone)]);
+
+  if (results.some((r) => r.error)) {
+    console.error("Guest order limit check failed:", results.find((r) => r.error).error);
+    return "Guest checkout is unavailable right now. Please log in to place your order.";
+  }
+  return results.some((r) => r.count >= GUEST_COD_LIMIT)
+    ? "Too many Cash on Delivery orders today. Please log in or pay online."
+    : null;
+}
 
 function validateAddress(input) {
   const text = (key) => (typeof input?.[key] === "string" ? input[key].trim().slice(0, 200) : "");
@@ -118,8 +149,10 @@ export async function processCheckout(addressInput, cartItems, paymentMethod, co
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) {
-    return { success: false, error: "Please log in to complete checkout.", requiresLogin: true };
+  // Guests can order too; the email is all we have to reach them.
+  const guestEmail = user ? null : validateEmail(addressInput?.email);
+  if (!user && !guestEmail) {
+    return { success: false, error: "Please enter a valid email address.", requiresEmail: true };
   }
 
   const problem = await paymentMethodProblem(paymentMethod);
@@ -178,17 +211,27 @@ export async function processCheckout(addressInput, cartItems, paymentMethod, co
     return { success: false, error: "Partial payment isn't available for this order amount." };
   }
 
-  // 3. Save the shipping address (reuse existing latest address if present)
-  const { data: existingAddress } = await supabase
-    .from("addresses")
-    .select("id")
-    .eq("user_id", user.id)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  if (!user && paymentMethod === "COD") {
+    const limited = await guestCodProblem(admin, guestEmail, shipTo.phone);
+    if (limited) return { success: false, error: limited };
+  }
 
+  // 3. Save the shipping address (reuse existing latest address if present)
+  const { data: existingAddress } = user
+    ? await supabase
+        .from("addresses")
+        .select("id")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle()
+    : { data: null };
+
+  // A guest has no session for row level security to match, so their address
+  // is written with the service-role client.
+  const addressClient = user ? supabase : admin;
   const addressPayload = {
-    user_id: user.id,
+    user_id: user?.id ?? null,
     full_name: shipTo.fullName,
     phone: shipTo.phone,
     address_line_1: shipTo.addressLine1,
@@ -197,15 +240,15 @@ export async function processCheckout(addressInput, cartItems, paymentMethod, co
     state: shipTo.state,
     postal_code: shipTo.postalCode,
     country: "India",
-    is_default: true,
+    is_default: Boolean(user),
   };
 
   let addressId;
   if (existingAddress) {
-    await supabase.from("addresses").update(addressPayload).eq("id", existingAddress.id);
+    await addressClient.from("addresses").update(addressPayload).eq("id", existingAddress.id);
     addressId = existingAddress.id;
   } else {
-    const { data: newAddress, error: addressError } = await supabase
+    const { data: newAddress, error: addressError } = await addressClient
       .from("addresses")
       .insert(addressPayload)
       .select("id")
@@ -227,7 +270,9 @@ export async function processCheckout(addressInput, cartItems, paymentMethod, co
     .from("orders")
     .insert({
       order_number: orderNumber,
-      user_id: user.id,
+      user_id: user?.id ?? null,
+      // Only sent for guests, so signed-in orders don't depend on the column.
+      ...(guestEmail ? { guest_email: guestEmail } : {}),
       address_id: addressId,
       subtotal,
       shipping_cost: shippingCost + codCost,
@@ -272,6 +317,11 @@ export async function processCheckout(addressInput, cartItems, paymentMethod, co
     return { success: false, error: "Failed to save order items." };
   }
 
+  if (!user) {
+    const jar = await cookies();
+    jar.set(GUEST_ORDERS_COOKIE, cookieWithOrder(jar.get(GUEST_ORDERS_COOKIE)?.value, order.order_number), GUEST_ORDERS_COOKIE_OPTIONS);
+  }
+
   // 5. Online (full or advance): hand over to PayU. Stock and the email follow
   // once the payment is confirmed (lib/payuFulfillment.js).
   if (isOnline) {
@@ -281,7 +331,7 @@ export async function processCheckout(addressInput, cartItems, paymentMethod, co
       const amount = (advanceAmount || totalAmount).toFixed(2);
       const productinfo = advanceAmount ? "Sakpack Order Advance" : "Sakpack Order";
       const firstname = shipTo.fullName;
-      const email = user.email || "guest@sakpack.com";
+      const email = user?.email || guestEmail || "guest@sakpack.com";
       const phone = shipTo.phone;
       const callbackUrl = `${process.env.NEXT_PUBLIC_SITE_URL}/api/payu/callback`;
 
@@ -317,14 +367,20 @@ export async function processCheckout(addressInput, cartItems, paymentMethod, co
   await decrementStock(admin, items);
 
   await sendOrderConfirmationEmail({
-    email: user.email,
+    email: user?.email || guestEmail,
     customerName: shipTo.fullName,
     orderNumber: order.order_number,
     items: items.map((item) => ({ name: item.name, quantity: item.quantity, lineTotal: item.price * item.quantity })),
     totalAmount,
   });
 
-  return { success: true, isPayu: false, orderId: order.id, orderNumber: order.order_number };
+  return {
+    success: true,
+    isPayu: false,
+    orderId: order.id,
+    orderNumber: order.order_number,
+    ...(user ? {} : { guestToken: guestOrderToken(order.order_number) }),
+  };
 }
 
 async function decrementStock(client, items) {

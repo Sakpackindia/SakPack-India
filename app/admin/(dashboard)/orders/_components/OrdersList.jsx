@@ -67,7 +67,7 @@ const rupees = (value) => `₹${Number(value).toLocaleString("en-IN")}`;
 // A fixed time zone keeps server and browser rendering the same date.
 const orderDate = (value) =>
   new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
-const customerName = (o) => o.addresses?.full_name || o.profiles?.full_name || o.profiles?.email || "—";
+const customerName = (o) => o.addresses?.full_name || o.profiles?.full_name || o.profiles?.email || o.guest_email || "—";
 const customerLine = (o) =>
   [o.addresses?.phone || o.profiles?.phone, [o.addresses?.city, o.addresses?.postal_code].filter(Boolean).join(" ")]
     .filter(Boolean)

@@ -7,6 +7,7 @@ import { motion } from "framer-motion";
 import { User, Mail, Phone, Lock, Eye, EyeOff, UserPlus, Sparkles } from "lucide-react";
 import { registerDirect } from "@/actions/auth";
 import { LogoMark } from "@/components/Logo";
+import { tenDigits } from "@/lib/phone";
 
 const inputClass =
   "w-full rounded-xl sm:rounded-2xl border border-gold-400/35 bg-ivory/50 py-3.5 pl-11 sm:pl-12 pr-4 text-base font-semibold text-ink placeholder:text-ink/40 transition-all duration-300 focus:border-gold-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-gold-400/20 hover:border-gold-400/60 shadow-sm";
@@ -82,7 +83,7 @@ export default function RegisterForm() {
         {/* Phone Input */}
         <div className="relative group">
           <Phone className="absolute left-3.5 sm:left-4 top-1/2 h-4.5 w-4.5 -translate-y-1/2 text-gold-600/80 group-focus-within:text-gold-600 transition-colors duration-300" />
-          <input name="phone" type="tel" placeholder="Phone Number" className={inputClass} />
+          <input name="phone" type="tel" inputMode="numeric" onInput={(e) => (e.target.value = tenDigits(e.target.value))} placeholder="10-digit mobile number" className={inputClass} />
         </div>
 
         {/* Password Input */}

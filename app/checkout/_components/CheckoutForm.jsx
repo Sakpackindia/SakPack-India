@@ -17,6 +17,7 @@ import {
   hasCodCharge,
 } from "@/lib/constants";
 import OrderConfirmation from "./OrderConfirmation";
+import { tenDigits } from "@/lib/phone";
 
 const inputClass =
   "w-full rounded-2xl border border-gold-400/35 bg-white/95 px-4 sm:px-5 py-3.5 text-base sm:text-lg font-bold text-ink placeholder:text-ink/40 transition-all duration-300 focus:border-gold-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-gold-400/20 hover:border-gold-400/60 shadow-sm";
@@ -68,11 +69,15 @@ function PaymentOption({ selected, onSelect, icon: Icon, title, badge, badgeClas
   );
 }
 
-export default function CheckoutForm({ codEnabled, payuEnabled, codNeedsAdvance, partialPercent, shipping, quantityDiscount, bundleSettings }) {
+export default function CheckoutForm({ isGuest, codEnabled, payuEnabled, codNeedsAdvance, partialPercent, shipping, quantityDiscount, bundleSettings }) {
   const { cart, cartSubtotal, cartCount, clearCart, updateQuantity, updatePrices, appliedCoupon, applyCouponCode, removeCoupon } = useCart();
   const { showToast } = useToast();
 
+  // Turns on as well if the server finds the session has expired.
+  const [guest, setGuest] = useState(isGuest);
+
   const [form, setForm] = useState({
+    email: "",
     fullName: "",
     phone: "",
     addressLine1: "",
@@ -117,6 +122,9 @@ export default function CheckoutForm({ codEnabled, payuEnabled, codNeedsAdvance,
 
   const validateForm = () => {
     let tempErrors = {};
+    if (guest && !/^[^\s@|]+@[^\s@|]+\.[^\s@|]+$/.test(form.email.trim())) {
+      tempErrors.email = "Enter a valid email address for your order confirmation.";
+    }
     if (!form.fullName || form.fullName.trim().length < 3 || !/^[a-zA-Z\s]*$/.test(form.fullName)) {
       tempErrors.fullName = "Name must only contain letters and spaces (min. 3 characters).";
     }
@@ -177,6 +185,7 @@ export default function CheckoutForm({ codEnabled, payuEnabled, codNeedsAdvance,
     setSubmitting(false);
 
     if (!result.success) {
+      if (result.requiresEmail) setGuest(true);
       if (result.priceUpdates) {
         updatePrices(result.priceUpdates);
         // The discount was worked out on the old prices.
@@ -192,7 +201,7 @@ export default function CheckoutForm({ codEnabled, payuEnabled, codNeedsAdvance,
     }
 
     clearCart();
-    setConfirmedOrder({ orderNumber: result.orderNumber });
+    setConfirmedOrder({ orderNumber: result.orderNumber, isGuest: Boolean(result.guestToken) });
   };
 
   const openPayu = (result) => {
@@ -213,7 +222,7 @@ export default function CheckoutForm({ codEnabled, payuEnabled, codNeedsAdvance,
   };
 
   if (confirmedOrder) {
-    return <OrderConfirmation orderNumber={confirmedOrder.orderNumber} paymentId={confirmedOrder.paymentId} />;
+    return <OrderConfirmation orderNumber={confirmedOrder.orderNumber} paymentId={confirmedOrder.paymentId} isGuest={confirmedOrder.isGuest} />;
   }
 
   if (cart.length === 0) {
@@ -251,6 +260,30 @@ export default function CheckoutForm({ codEnabled, payuEnabled, codNeedsAdvance,
             </div>
 
             <div className="space-y-4 sm:space-y-5">
+              {guest && (
+                <div>
+                  <label className={labelClass} htmlFor="checkout-email">Email *</label>
+                  <input
+                    id="checkout-email"
+                    required
+                    type="email"
+                    autoComplete="email"
+                    placeholder="Your order confirmation goes here"
+                    value={form.email}
+                    onChange={update("email")}
+                    maxLength={254}
+                    className={inputClass}
+                  />
+                  {errors.email && <p className="text-rose-600 text-sm font-bold mt-1.5 animate-fadeUp">{errors.email}</p>}
+                  <p className="mt-2 text-sm font-semibold text-ink/60">
+                    Checking out as a guest. Already have an account?{" "}
+                    <Link href="/login?redirect=/checkout" className="font-bold text-gold-700 underline hover:text-gold-600">
+                      Log in
+                    </Link>
+                  </p>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className={labelClass}>Full Name *</label>
@@ -270,9 +303,9 @@ export default function CheckoutForm({ codEnabled, payuEnabled, codNeedsAdvance,
                     required
                     type="tel"
                     placeholder="10-digit mobile number"
+                    inputMode="numeric"
                     value={form.phone}
-                    onChange={update("phone")}
-                    maxLength={10}
+                    onChange={(e) => update("phone")({ target: { value: tenDigits(e.target.value) } })}
                     className={inputClass}
                   />
                   {errors.phone && <p className="text-rose-600 text-sm font-bold mt-1.5 animate-fadeUp">{errors.phone}</p>}

@@ -5,7 +5,9 @@ import { verifyAdminSessionToken, COOKIE_NAME as ADMIN_COOKIE_NAME } from "@/lib
 export async function middleware(request) {
   const { pathname } = request.nextUrl;
   const isAdminPath = pathname.startsWith("/admin") && pathname !== "/admin/login";
-  const isAccountPath = pathname.startsWith("/account") || pathname.startsWith("/checkout");
+  const isAccountPath = pathname.startsWith("/account");
+  // Open to guests, but a signed-in shopper's session is still refreshed here.
+  const isCheckoutPath = pathname.startsWith("/checkout");
 
   // Admin auth no longer touches Supabase at all — Supabase Auth (GoTrue)
   // was hanging for minutes at a time on this project. adminLogin (actions/auth.js)
@@ -22,7 +24,7 @@ export async function middleware(request) {
     return response;
   }
 
-  if (!isAccountPath) {
+  if (!isAccountPath && !isCheckoutPath) {
     return NextResponse.next({ request });
   }
 
@@ -51,7 +53,7 @@ export async function middleware(request) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) {
+  if (!user && isAccountPath) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.searchParams.set("redirect", pathname);

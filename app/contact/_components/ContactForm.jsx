@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { motion } from "framer-motion";
 import { submitInquiry } from "@/actions/contact";
 import { Send, CheckCircle2, Sparkles, ShieldCheck } from "lucide-react";
+import { tenDigits } from "@/lib/phone";
 
 const TOPICS = [
   "Size & Fit Help",
@@ -153,7 +154,9 @@ export default function ContactForm() {
               <input
                 name="phone"
                 type="tel"
-                placeholder="+91 98765 43210"
+                inputMode="numeric"
+                onInput={(e) => (e.target.value = tenDigits(e.target.value))}
+                placeholder="10-digit mobile number"
                 className="w-full rounded-xl sm:rounded-2xl border border-gold-400/30 bg-[#fbf9f4] px-4 py-3.5 text-sm sm:text-base font-medium text-ink placeholder:text-ink/40 transition-all duration-300 focus:border-gold-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-gold-400/30"
               />
             </div>

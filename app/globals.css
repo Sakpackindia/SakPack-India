@@ -21,6 +21,7 @@
   background: transparent;
 }
 .scroll-slim::-webkit-scrollbar-thumb {
+  border: 0;
   border-radius: 999px;
   background: rgb(202 161 75 / 0.4);
 }
@@ -94,22 +95,28 @@
   color: #4a1029;
 }
 
-/* Thin, gold-tinted scrollbar for a more considered feel */
-html {
-  scrollbar-width: thin;
-}
+/* Page scrollbar in the site colours: a gold thumb on a wine track. */
 ::-webkit-scrollbar {
-  width: 6px;
+  width: 10px;
+  height: 10px;
 }
 ::-webkit-scrollbar-track {
   background: #4a1029;
 }
 ::-webkit-scrollbar-thumb {
-  background: #caa14b;
+  border: 2px solid #4a1029;
   border-radius: 999px;
+  background: linear-gradient(180deg, #f1d989, #caa14b 50%, #a97c2f);
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #f1d989;
+}
+/* Firefox. Kept separate: these properties would switch off the rules above in Chrome. */
+@supports not selector(::-webkit-scrollbar) {
+  html {
+    scrollbar-width: thin;
+    scrollbar-color: #caa14b #4a1029;
+  }
 }
 
 /* Hides the scrollbar on horizontal touch-scroll strips (category rail, carousels) */

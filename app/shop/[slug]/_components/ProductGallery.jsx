@@ -6,7 +6,7 @@ import Image from "next/image";
 import { AnimatePresence, motion } from "framer-motion";
 import { ZoomIn, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Play } from "lucide-react";
 import HangerGlyph from "@/components/HangerGlyph";
-import imageLoader from "@/lib/imageLoader";
+import imageLoader from "@/imageLoader";
 import { useProductVariant } from "./ProductVariantContext";
 
 export default function ProductGallery({ images, name, featuredImage, videoUrl }) {

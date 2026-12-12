@@ -9,6 +9,7 @@ import { Package, User, Mail, Phone, ChevronRight, Truck, ExternalLink, Pencil, 
 import HangerGlyph from "@/components/HangerGlyph";
 import { splitVariantName } from "@/lib/variantDisplay";
 import { updateProfile } from "@/actions/account";
+import { tenDigits } from "@/lib/phone";
 
 const inputClass =
   "w-full rounded-xl border border-ink/15 bg-ivory-deep/60 px-4 py-3 text-base sm:text-lg text-ink placeholder:text-ink/40 font-medium transition-all duration-300 focus:border-gold-400/60 focus:bg-white focus:outline-none focus:ring-2 focus:ring-gold-400/20";
@@ -65,7 +66,8 @@ function ProfileEditForm({ profile, onDone }) {
         <input
           name="phone"
           type="tel"
-          maxLength={10}
+          inputMode="numeric"
+          onInput={(e) => (e.target.value = tenDigits(e.target.value))}
           defaultValue={profile?.phone || ""}
           placeholder="10-digit phone number"
           className={inputClass}

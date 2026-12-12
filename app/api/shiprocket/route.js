@@ -298,7 +298,7 @@ export async function POST(request) {
       const weight = weightGrams || estimateWeightGrams(order);
       const result = await createShipment({
         order,
-        address: { ...order.addresses, email: order.profiles?.email },
+        address: { ...order.addresses, email: order.profiles?.email || order.guest_email },
         orderItems: order.order_items,
         weightKg: weight / 1000,
         lengthCm: lengthCm || DEFAULT_PACKAGE.lengthCm,

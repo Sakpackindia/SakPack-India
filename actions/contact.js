@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { isIndianMobile } from "@/lib/phone";
 
 export async function submitInquiry(_prevState, formData) {
   const name = formData.get("name");
@@ -10,6 +11,9 @@ export async function submitInquiry(_prevState, formData) {
 
   if (!name || !message) {
     return { error: "Please share your name and a short message." };
+  }
+  if (phone && !isIndianMobile(phone)) {
+    return { error: "Enter a valid 10-digit Indian phone number, or leave it blank." };
   }
 
   const supabase = await createClient();

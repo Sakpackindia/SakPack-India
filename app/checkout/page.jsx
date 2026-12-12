@@ -8,10 +8,16 @@ import { getQuantityDiscountSettings } from "@/actions/admin/quantityDiscount";
 import { getBundleSettings } from "@/actions/bundle";
 import { isCodEnabled, isOnlinePaymentEnabled, isPartialPaymentEnabled, getPartialPaymentPercent } from "@/actions/settings";
 import { ShieldCheck } from "lucide-react";
+import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Checkout" };
 
 export default async function CheckoutPage() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
   const [payuConfigured, shipping, quantityDiscount, bundleSettings, codEnabled, onlinePaymentEnabled, partialEnabled, partialPercent] = await Promise.all([
     isPayuEnabled(),
     getShippingSettings(),
@@ -34,6 +40,7 @@ export default async function CheckoutPage() {
 
         <div className="relative mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
           <CheckoutForm
+            isGuest={!user}
             codEnabled={codEnabled}
             payuEnabled={payuConfigured && onlinePaymentEnabled}
             codNeedsAdvance={payuConfigured && onlinePaymentEnabled && partialEnabled}

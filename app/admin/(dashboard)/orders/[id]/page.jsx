@@ -159,8 +159,8 @@ export default async function AdminOrderDetailPage({ params }) {
             <div className="mt-5 grid grid-cols-1 gap-5 text-base sm:text-lg font-medium sm:grid-cols-2">
               <div>
                 <p className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-ink/50">Customer</p>
-                <p className="mt-1.5 text-ink font-bold text-base sm:text-xl">{order.profiles?.full_name}</p>
-                <p className="text-ink/70 font-semibold mt-0.5">{order.profiles?.email}</p>
+                <p className="mt-1.5 text-ink font-bold text-base sm:text-xl">{order.profiles?.full_name || (order.user_id ? "" : `${address?.full_name || ""} (Guest)`)}</p>
+                <p className="text-ink/70 font-semibold mt-0.5">{order.profiles?.email || order.guest_email}</p>
                 <p className="text-ink/70 font-semibold mt-0.5">{order.profiles?.phone}</p>
               </div>
               {address && (

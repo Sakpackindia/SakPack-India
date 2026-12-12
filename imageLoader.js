@@ -1,3 +1,5 @@
+// Keep this file in the project root: on Windows, `next dev --turbo` cannot
+// resolve a loaderFile that sits inside a folder.
 // Resizes images on Cloudinary instead of Vercel's image optimizer, whose plan
 // quota returns 402 for every new size once it is used up.
 export default function imageLoader({ src, width, quality }) {
@@ -13,6 +15,7 @@ export default function imageLoader({ src, width, quality }) {
     return url.toString();
   }
 
-  // Files in /public are served as they are.
-  return src;
+  // Files in /public are served as they are. Next warns unless the URL changes
+  // with the width, so it goes in a query string the file server ignores.
+  return src.startsWith("/") ? `${src}?w=${width}` : src;
 }

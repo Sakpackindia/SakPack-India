@@ -4,7 +4,7 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { Check, CheckCircle2 } from "lucide-react";
 
-export default function OrderConfirmation({ orderNumber, paymentId, advancePaid = 0, balanceDue = 0 }) {
+export default function OrderConfirmation({ orderNumber, paymentId, advancePaid = 0, balanceDue = 0, isGuest = false }) {
   return (
     <motion.div
       initial={{ opacity: 0, scale: 0.95 }}
@@ -71,6 +71,7 @@ export default function OrderConfirmation({ orderNumber, paymentId, advancePaid 
 
       <p className="mt-3.5 text-base sm:text-lg text-ink/70 font-semibold max-w-sm mx-auto leading-relaxed">
         Order preparing for express dispatch. Live tracking updates sent via SMS &amp; WhatsApp.
+        {isGuest && " Your confirmation has been emailed to you. Please note your order reference."}
       </p>
 
       {/* Compact Live Delivery Timeline */}
@@ -107,9 +108,11 @@ export default function OrderConfirmation({ orderNumber, paymentId, advancePaid 
         <Link href="/shop" className="w-full sm:w-auto rounded-full bg-ink px-6 sm:px-7 py-3.5 text-xs sm:text-sm font-black uppercase tracking-wider text-gold-300 shadow-md hover:bg-gold-400 hover:text-ink transition-all whitespace-nowrap">
           Continue Shopping
         </Link>
-        <Link href="/account" className="w-full sm:w-auto rounded-full border border-gold-400/40 bg-white px-6 sm:px-7 py-3.5 text-xs sm:text-sm font-black uppercase tracking-wider text-ink hover:border-gold-400 hover:bg-gold-400/10 transition-all whitespace-nowrap">
-          Track Order Status
-        </Link>
+        {!isGuest && (
+          <Link href="/account" className="w-full sm:w-auto rounded-full border border-gold-400/40 bg-white px-6 sm:px-7 py-3.5 text-xs sm:text-sm font-black uppercase tracking-wider text-ink hover:border-gold-400 hover:bg-gold-400/10 transition-all whitespace-nowrap">
+            Track Order Status
+          </Link>
+        )}
       </div>
     </motion.div>
   );
