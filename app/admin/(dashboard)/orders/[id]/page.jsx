@@ -9,7 +9,7 @@ import EditAddress from "./_components/EditAddress";
 import DeleteOrderButton from "../_components/DeleteOrderButton";
 import HangerGlyph from "@/components/HangerGlyph";
 import { splitVariantName } from "@/lib/variantDisplay";
-import { codAmountDue, paymentMethodLabel } from "@/lib/constants";
+import { codAmountDue, paymentMethodLabel, prepaidDiscountOf } from "@/lib/constants";
 
 export const metadata = { title: "Order Detail" };
 
@@ -124,7 +124,13 @@ export default async function AdminOrderDetailPage({ params }) {
                   <span>-₹{Number(order.bundle_discount).toLocaleString("en-IN")}</span>
                 </div>
               )}
-              {order.quantity_discount === 0 && order.coupon_discount === 0 && order.bundle_discount === 0 && order.discount_amount > 0 && (
+              {prepaidDiscountOf(order) > 0 && (
+                <div className="flex justify-between text-emerald-600 font-extrabold">
+                  <span>Online Payment Discount</span>
+                  <span>-₹{prepaidDiscountOf(order).toLocaleString("en-IN")}</span>
+                </div>
+              )}
+              {order.quantity_discount === 0 && order.coupon_discount === 0 && order.bundle_discount === 0 && order.discount_amount > 0 && prepaidDiscountOf(order) === 0 && (
                 <div className="flex justify-between text-emerald-600 font-extrabold">
                   <span>Discount{order.coupon_code ? ` (${order.coupon_code})` : ""}</span>
                   <span>-₹{Number(order.discount_amount).toLocaleString("en-IN")}</span>

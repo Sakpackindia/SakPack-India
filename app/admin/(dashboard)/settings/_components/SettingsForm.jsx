@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { updateSiteSetting } from "@/actions/settings";
-import { calculateAdvanceAmount, parsePartialPercent } from "@/lib/constants";
+import { calculateAdvanceAmount, parsePartialPercent, parsePrepaidPercent, calculatePrepaidDiscount, MAX_PREPAID_PERCENT } from "@/lib/constants";
 import {
   AlertCircle,
   AlertTriangle,
@@ -48,6 +48,8 @@ const PAYMENT_METHODS = [
 const ADVANCE_KEY = "partial_payment_enabled";
 const PERCENT_KEY = "partial_payment_percent";
 const PERCENT_CHOICES = [10, 20, 30, 50];
+const PREPAID_KEY = "prepaid_discount_percent";
+const PREPAID_CHOICES = [0, 5, 10, 15];
 const EXAMPLE_TOTAL = 1000;
 
 function Switch({ on, onChange, label }) {
@@ -72,6 +74,63 @@ function Warning({ children }) {
     <p className="flex items-start gap-2 rounded-xl border border-amber-400/50 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {children}
     </p>
+  );
+}
+
+function PrepaidPercent({ value, onChange }) {
+  const percent = parsePrepaidPercent(value);
+  const discount = percent ? calculatePrepaidDiscount(EXAMPLE_TOTAL, percent) : 0;
+
+  return (
+    <div className="mt-4 border-t border-emerald-400/30 pt-4">
+      <h4 className="text-sm font-bold text-ink">Discount for paying online</h4>
+      <p className="mt-0.5 text-sm font-semibold text-ink/55">
+        Customers who pay the full amount online get this much off the price of their items. Not given on Cash on Delivery or the COD advance.
+      </p>
+      <label className={`${labelClass} mt-4`} htmlFor={PREPAID_KEY}>
+        Online payment discount (0 to {MAX_PREPAID_PERCENT}%)
+      </label>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative w-32">
+          <input
+            id={PREPAID_KEY}
+            type="number"
+            min={0}
+            max={MAX_PREPAID_PERCENT}
+            step={1}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            aria-invalid={percent === null}
+            className={`${inputClass} pr-9 text-lg font-black ${percent === null ? "!border-red-400" : ""}`}
+          />
+          <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 font-black text-ink/40">%</span>
+        </div>
+        <div className="flex gap-2">
+          {PREPAID_CHOICES.map((choice) => (
+            <button
+              key={choice}
+              type="button"
+              onClick={() => onChange(String(choice))}
+              aria-pressed={percent === choice}
+              className={`rounded-full border px-3.5 py-1.5 text-sm font-bold transition-colors ${
+                percent === choice ? "border-ink bg-ink text-ivory" : "border-gold-400/30 bg-white text-ink/70 hover:border-gold-500"
+              }`}
+            >
+              {choice === 0 ? "Off" : `${choice}%`}
+            </button>
+          ))}
+        </div>
+      </div>
+      {percent === null ? (
+        <p className="mt-2 text-sm font-semibold text-red-600">Enter a whole number from 0 to {MAX_PREPAID_PERCENT}.</p>
+      ) : (
+        <p className="mt-3 rounded-xl bg-gold-400/10 px-4 py-3 text-sm font-bold text-ink">
+          {percent === 0
+            ? "No online payment discount."
+            : `On ₹${EXAMPLE_TOTAL.toLocaleString("en-IN")} of items, the customer saves ₹${discount.toLocaleString("en-IN")} and pays ₹${(EXAMPLE_TOTAL - discount).toLocaleString("en-IN")}.`}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -170,6 +229,10 @@ function PaymentSection({ settings, onChange }) {
               </div>
               <Switch on={on} label={title} onChange={(value) => onChange(key, value)} />
             </div>
+
+            {key === "online_payment_enabled" && on && settings[PREPAID_KEY] && (
+              <PrepaidPercent value={settings[PREPAID_KEY].value} onChange={(value) => onChange(PREPAID_KEY, value)} />
+            )}
 
             {key === "cod_enabled" && on && settings[ADVANCE_KEY] && (
               <div className="mt-4 border-t border-emerald-400/30 pt-4">
@@ -273,7 +336,11 @@ export default function SettingsForm({ initialSettings }) {
   const active = CATEGORIES.find((c) => c.id === activeId);
   const items = itemsIn(activeId);
   const changed = changedIn(activeId);
-  const invalid = changed.some((item) => item.key === PERCENT_KEY && parsePartialPercent(item.value) === null);
+  const invalid = changed.some(
+    (item) =>
+      (item.key === PERCENT_KEY && parsePartialPercent(item.value) === null) ||
+      (item.key === PREPAID_KEY && parsePrepaidPercent(item.value) === null)
+  );
 
   const handleSave = () => {
     setResult(null);

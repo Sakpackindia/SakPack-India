@@ -3,7 +3,7 @@
 import { unstable_cache, revalidateTag } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isAdmin } from "@/lib/adminAuth";
-import { DEFAULT_PARTIAL_PERCENT, parsePartialPercent } from "@/lib/constants";
+import { DEFAULT_PARTIAL_PERCENT, parsePartialPercent, DEFAULT_PREPAID_PERCENT, MAX_PREPAID_PERCENT, parsePrepaidPercent } from "@/lib/constants";
 
 // Default settings (fallback if table doesn't exist, and to backfill any
 // keys that don't have a row in the DB yet).
@@ -28,6 +28,11 @@ const DEFAULT_SETTINGS = {
     value: String(DEFAULT_PARTIAL_PERCENT),
     category: "payment",
     description: "COD advance % paid online (1 to 99)",
+  },
+  prepaid_discount_percent: {
+    value: String(DEFAULT_PREPAID_PERCENT),
+    category: "payment",
+    description: `Discount % for paying in full online (0 to ${MAX_PREPAID_PERCENT}, 0 turns it off)`,
   },
 
   home_hero_badge_text: { value: "LOVED BY 10,000+ WOMEN", category: "home_hero", description: "Hero — badge text above the title" },
@@ -396,8 +401,16 @@ export async function getPartialPaymentPercent() {
   return parsePartialPercent(settings.partial_payment_percent?.value) ?? DEFAULT_PARTIAL_PERCENT;
 }
 
+export async function getPrepaidDiscountPercent() {
+  const settings = await getSiteSettings();
+  return parsePrepaidPercent(settings.prepaid_discount_percent?.value) ?? DEFAULT_PREPAID_PERCENT;
+}
+
 export async function updateSiteSetting(key, value) {
   if (!(await isAdmin())) return { success: false, error: "Not authorised. Please log in again." };
+  if (key === "prepaid_discount_percent" && parsePrepaidPercent(value) === null) {
+    return { success: false, error: `Online payment discount must be a whole number from 0 to ${MAX_PREPAID_PERCENT}.` };
+  }
   if (key === "partial_payment_percent" && parsePartialPercent(value) === null) {
     return { success: false, error: "Advance percentage must be a whole number from 1 to 99." };
   }

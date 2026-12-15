@@ -7,9 +7,10 @@ import {
   calculateBundleDiscount,
   nonBundleCartQuantity,
   calculateAdvanceAmount,
+  calculatePrepaidDiscount,
   hasCodCharge,
 } from "@/lib/constants";
-import { isCodEnabled, isOnlinePaymentEnabled, isPartialPaymentEnabled, getPartialPaymentPercent } from "@/actions/settings";
+import { isCodEnabled, isOnlinePaymentEnabled, isPartialPaymentEnabled, getPartialPaymentPercent, getPrepaidDiscountPercent } from "@/actions/settings";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { priceCartItems } from "@/lib/orderPricing";
 import { getQuantityDiscountSettings } from "@/actions/admin/quantityDiscount";
@@ -202,7 +203,12 @@ export async function processCheckout(addressInput, cartItems, paymentMethod, co
 
   const discountAmount = couponDiscount + quantityDiscount + bundleDiscount;
 
-  const totalAmount = Math.max(0, subtotal + shippingCost + codCost - discountAmount);
+  // Paying the full amount online earns an extra percentage off the goods.
+  // Only that method gets it: COD and the COD advance are not prepaid.
+  const prepaidDiscount =
+    paymentMethod === "PAYU" ? calculatePrepaidDiscount(subtotal - discountAmount, await getPrepaidDiscountPercent()) : 0;
+
+  const totalAmount = Math.max(0, subtotal + shippingCost + codCost - discountAmount - prepaidDiscount);
 
   const isOnline = paymentMethod !== "COD";
   const advanceAmount =
@@ -276,7 +282,7 @@ export async function processCheckout(addressInput, cartItems, paymentMethod, co
       address_id: addressId,
       subtotal,
       shipping_cost: shippingCost + codCost,
-      discount_amount: discountAmount,
+      discount_amount: discountAmount + prepaidDiscount,
       coupon_discount: couponDiscount,
       quantity_discount: quantityDiscount,
       bundle_discount: bundleDiscount,

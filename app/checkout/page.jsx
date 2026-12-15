@@ -6,7 +6,7 @@ import { isPayuEnabled } from "@/actions/checkout";
 import { getShippingSettings } from "@/actions/admin/shipping";
 import { getQuantityDiscountSettings } from "@/actions/admin/quantityDiscount";
 import { getBundleSettings } from "@/actions/bundle";
-import { isCodEnabled, isOnlinePaymentEnabled, isPartialPaymentEnabled, getPartialPaymentPercent } from "@/actions/settings";
+import { isCodEnabled, isOnlinePaymentEnabled, isPartialPaymentEnabled, getPartialPaymentPercent, getPrepaidDiscountPercent } from "@/actions/settings";
 import { ShieldCheck } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 
@@ -18,7 +18,7 @@ export default async function CheckoutPage() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const [payuConfigured, shipping, quantityDiscount, bundleSettings, codEnabled, onlinePaymentEnabled, partialEnabled, partialPercent] = await Promise.all([
+  const [payuConfigured, shipping, quantityDiscount, bundleSettings, codEnabled, onlinePaymentEnabled, partialEnabled, partialPercent, prepaidPercent] = await Promise.all([
     isPayuEnabled(),
     getShippingSettings(),
     getQuantityDiscountSettings(),
@@ -27,6 +27,7 @@ export default async function CheckoutPage() {
     isOnlinePaymentEnabled(),
     isPartialPaymentEnabled(),
     getPartialPaymentPercent(),
+    getPrepaidDiscountPercent(),
   ]);
 
   return (
@@ -45,6 +46,7 @@ export default async function CheckoutPage() {
             payuEnabled={payuConfigured && onlinePaymentEnabled}
             codNeedsAdvance={payuConfigured && onlinePaymentEnabled && partialEnabled}
             partialPercent={partialPercent}
+            prepaidPercent={prepaidPercent}
             shipping={shipping}
             quantityDiscount={quantityDiscount}
             bundleSettings={bundleSettings}

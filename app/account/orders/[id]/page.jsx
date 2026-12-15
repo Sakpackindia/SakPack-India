@@ -9,7 +9,7 @@ import Reveal from "@/components/Reveal";
 import HangerGlyph from "@/components/HangerGlyph";
 import { createClient } from "@/lib/supabase/server";
 import ShipmentTracking from "./_components/ShipmentTracking";
-import { paymentMethodLabel } from "@/lib/constants";
+import { paymentMethodLabel, prepaidDiscountOf } from "@/lib/constants";
 
 export const metadata = { title: "Order Details" };
 
@@ -154,7 +154,13 @@ export default async function OrderDetailPage({ params }) {
                     <span>-₹{Number(order.bundle_discount).toLocaleString("en-IN")}</span>
                   </div>
                 )}
-                {order.quantity_discount === 0 && order.coupon_discount === 0 && order.bundle_discount === 0 && order.discount_amount > 0 && (
+                {prepaidDiscountOf(order) > 0 && (
+                  <div className="flex justify-between text-emerald-600 font-bold">
+                    <span>Online Payment Discount</span>
+                    <span>-₹{prepaidDiscountOf(order).toLocaleString("en-IN")}</span>
+                  </div>
+                )}
+                {order.quantity_discount === 0 && order.coupon_discount === 0 && order.bundle_discount === 0 && order.discount_amount > 0 && prepaidDiscountOf(order) === 0 && (
                   <div className="flex justify-between text-emerald-600 font-bold">
                     <span>Discount{order.coupon_code ? ` (${order.coupon_code})` : ""}</span>
                     <span>-₹{Number(order.discount_amount).toLocaleString("en-IN")}</span>

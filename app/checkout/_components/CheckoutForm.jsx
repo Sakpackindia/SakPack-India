@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowRight, Banknote, CircleCheck, CreditCard, Lock, ShieldCheck, Smartphone, Truck } from "lucide-react";
+import { ArrowRight, BadgePercent, Banknote, CircleCheck, CreditCard, Lock, ShieldCheck, Smartphone, Truck } from "lucide-react";
 import { splitVariantName } from "@/lib/variantDisplay";
 import { motion } from "framer-motion";
 import { useCart } from "@/context/CartContext";
@@ -14,6 +14,7 @@ import {
   calculateBundleDiscount,
   nonBundleCartQuantity,
   calculateAdvanceAmount,
+  calculatePrepaidDiscount,
   hasCodCharge,
 } from "@/lib/constants";
 import OrderConfirmation from "./OrderConfirmation";
@@ -24,14 +25,19 @@ const inputClass =
 const labelClass = "mb-1.5 block text-xs sm:text-sm font-extrabold uppercase tracking-wider text-ink/80";
 
 // One selectable payment method. `children` shows only while it is selected.
-function PaymentOption({ selected, onSelect, icon: Icon, title, badge, badgeClass, description, amount, children }) {
+function PaymentOption({ selected, onSelect, icon: Icon, title, badge, badgeClass, description, amount, ribbon, strikeAmount, perk, children }) {
   return (
     <label
-      className={`block cursor-pointer rounded-2xl border-2 p-4 transition-all duration-300 has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-gold-400/40 sm:p-5 ${
+      className={`relative block cursor-pointer rounded-2xl border-2 p-4 transition-all duration-300 has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-gold-400/40 sm:p-5 ${
         selected ? "border-gold-500 bg-gold-400/10 shadow-md" : "border-gold-400/25 bg-white hover:border-gold-400/60"
       }`}
     >
       <input type="radio" name="pm" checked={selected} onChange={onSelect} className="sr-only" />
+      {ribbon && (
+        <span className="absolute -top-3 right-4 rounded-full bg-emerald-600 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-white shadow-md shadow-emerald-700/30 sm:text-xs">
+          {ribbon}
+        </span>
+      )}
       <div className="flex items-center gap-2.5 sm:gap-4">
         <span
           aria-hidden="true"
@@ -59,17 +65,26 @@ function PaymentOption({ selected, onSelect, icon: Icon, title, badge, badgeClas
           )}
         </div>
         <div className="shrink-0 text-right">
+          {strikeAmount > amount && (
+            <p className="text-xs font-bold text-ink/40 line-through sm:text-sm">₹{strikeAmount.toLocaleString("en-IN")}</p>
+          )}
           <p className="font-display text-base font-black text-ink sm:text-xl">₹{amount.toLocaleString("en-IN")}</p>
           <p className="text-[10px] font-bold uppercase tracking-wider text-ink/45">Total</p>
         </div>
       </div>
       <p className="mt-3 text-xs font-medium leading-relaxed text-ink/70 sm:text-sm">{description}</p>
+      {perk && (
+        <div className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2.5 text-xs font-extrabold text-emerald-800 sm:text-sm">
+          <BadgePercent className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />
+          <span>{perk}</span>
+        </div>
+      )}
       {selected && children}
     </label>
   );
 }
 
-export default function CheckoutForm({ isGuest, codEnabled, payuEnabled, codNeedsAdvance, partialPercent, shipping, quantityDiscount, bundleSettings }) {
+export default function CheckoutForm({ isGuest, codEnabled, payuEnabled, codNeedsAdvance, partialPercent, prepaidPercent = 0, shipping, quantityDiscount, bundleSettings }) {
   const { cart, cartSubtotal, cartCount, clearCart, updateQuantity, updatePrices, appliedCoupon, applyCouponCode, removeCoupon } = useCart();
   const { showToast } = useToast();
 
@@ -102,11 +117,15 @@ export default function CheckoutForm({ isGuest, codEnabled, payuEnabled, codNeed
   const nonBundleQty = nonBundleCartQuantity(cart);
   const qtyDiscount = calculateQuantityDiscount(nonBundleQty, quantityDiscount);
   const bundleDiscount = calculateBundleDiscount(cart, bundleSettings);
-  const total = Math.max(0, cartSubtotal + shippingCost + codCost - couponDiscount - qtyDiscount - bundleDiscount);
+  const beforePayment = cartSubtotal + shippingCost - couponDiscount - qtyDiscount - bundleDiscount;
+  // The discount for paying in full online, shown on that card even before it is selected.
+  const prepaidOffer = calculatePrepaidDiscount(cartSubtotal - couponDiscount - qtyDiscount - bundleDiscount, prepaidPercent);
+  const prepaidDiscount = paymentMethod === "PAYU" ? prepaidOffer : 0;
+  const total = Math.max(0, beforePayment + codCost - prepaidDiscount);
   // What the order would cost as COD, shown on that card even before it is selected.
-  const codTotal = total - codCost + shipping.cod_charge;
+  const codTotal = Math.max(0, beforePayment + shipping.cod_charge);
   const advance = calculateAdvanceAmount(codTotal, partialPercent);
-  const onlineTotal = codTotal - shipping.cod_charge;
+  const onlineTotal = Math.max(0, beforePayment - prepaidOffer);
 
   const handleApplyCoupon = async () => {
     if (!couponInput) return;
@@ -412,9 +431,16 @@ export default function CheckoutForm({ isGuest, codEnabled, payuEnabled, codNeed
                   onSelect={() => setPaymentMethod("PAYU")}
                   icon={CreditCard}
                   title="Pay Online"
-                  badge="Fastest"
+                  badge={prepaidOffer > 0 ? null : "Fastest"}
                   badgeClass="border-emerald-400/40 bg-emerald-400/20 text-emerald-800"
+                  ribbon={prepaidOffer > 0 ? `${prepaidPercent}% OFF` : null}
                   amount={onlineTotal}
+                  strikeAmount={prepaidOffer > 0 ? beforePayment : 0}
+                  perk={
+                    prepaidOffer > 0
+                      ? `Pay online and save ₹${prepaidOffer.toLocaleString("en-IN")} (${prepaidPercent}% off) on this order`
+                      : null
+                  }
                   description="UPI (GPay, PhonePe, Paytm), Cards & Netbanking."
                 />
               )}
@@ -523,6 +549,12 @@ export default function CheckoutForm({ isGuest, codEnabled, payuEnabled, codNeed
               <div className="flex justify-between text-emerald-600 font-extrabold">
                 <span>Coupon ({appliedCoupon.code})</span>
                 <span>-₹{couponDiscount.toLocaleString("en-IN")}</span>
+              </div>
+            )}
+            {prepaidDiscount > 0 && (
+              <div className="flex justify-between text-emerald-600 font-extrabold">
+                <span>Online Payment ({prepaidPercent}% off)</span>
+                <span>-₹{prepaidDiscount.toLocaleString("en-IN")}</span>
               </div>
             )}
 
